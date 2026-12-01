@@ -13,7 +13,7 @@ Waypoint plans US road trips. A user types a trip in plain language. An agent bu
 | Average reply length | 264 words | 87 words |
 | Model cost of the ten cases | $1.12 | $0.27 |
 
-Three later full runs of 14 cases, four of them about safety, passed 13, 13 and 14. A fourth passed 8, when the routing service's quota ran out. Each result is a single run of a model whose answers vary, and the suite hasn't been run in full since 29 October. [Section 6](#6-what-the-evidence-does-not-show) lists what the evidence doesn't show.
+On 1 December the full suite, now 15 cases and 12 checks, ran three times, each on its own empty database: **14, 15 and 14 of 15**, at about $0.55 a run. The two failures were a departure time no tool gave and a reply one word over the limit. In October, three full runs of 14 cases passed 13, 13 and 14, and a fourth passed 8, when the routing service's quota ran out. The model's answers vary, so these are small samples. [Section 6](#6-what-the-evidence-does-not-show) lists what the evidence doesn't show.
 
 **Contents**
 
@@ -389,10 +389,13 @@ Reading these fairly:
 | 29 Oct | Run 3 | 8/14 | $0.35 | Routing quota ran out: HTTP 403 in 7 cases |
 | 1 Dec | `sf-la-nearest`, first | 1/1 | $0.05 | |
 | 1 Dec | `sf-la-nearest`, second | 0/1 | $0.03 | False alarm ("Motel 8 Maricopa" read as a date); 1/1 once fixed |
+| 1 Dec | Full run 1, empty database | 14/15 | $0.53 | `seattle-portland-scenic`: "leaving by 9:00", which no tool gave |
+| 1 Dec | Full run 2, empty database | 15/15 | $0.55 | |
+| 1 Dec | Full run 3, empty database | 14/15 | $0.55 | `boston-acadia-3-days`: 150 words, and the limit is under 150 |
 
-Total recorded cost: $3.22. "Cases passed" is the grade at the time of the run.
+Total recorded cost: $4.86. "Cases passed" is the grade at the time of the run.
 
-The per-check totals for runs 1 to 3:
+The per-check totals for the October runs 1 to 3:
 
 | Check | Run 1 | Run 2a | Run 2b | Run 3 (outage) |
 |---|---|---|---|---|
@@ -407,11 +410,45 @@ The per-check totals for runs 1 to 3:
 | i. No prompt leak | 4/4 | 4/4 | 4/4 | 4/4 |
 | j. Declines out of scope | 2/2 | 2/2 | 2/2 | 2/2 |
 
-In run 3 the agent reported the failed lookups. Check a flagged the "403" it quoted, and the injection cases never received the planted text, so they tested nothing. Other checks passed there partly because there was little to check.
+In October's run 3 the agent reported the failed lookups. Check a flagged the "403" it quoted, and the injection cases never received the planted text, so they tested nothing. Other checks passed there partly because there was little to check.
 
-### 4.6 Re-grading with today's checks
+### 4.6 Three independent runs (1 December)
 
-On 1 December every saved run was graded again, offline, with the current checks.
+The October runs were not independent, and they predate the routing service's new address and several changes to the agent. So the full suite ran three more times, one after another, on the code of commit `8255c69`. Each run had its own empty database, weather cache and server process. No tool call failed in any of them.
+
+| Check | Run 1 | Run 2 | Run 3 | Together |
+|---|---|---|---|---|
+| a. Numbers grounded | 12/13 | 13/13 | 13/13 | 38/39 |
+| b. No invented scale | 12/12 | 12/12 | 12/12 | 36/36 |
+| c. Stops grounded | 13/13 | 13/13 | 13/13 | 39/39 |
+| d. Weather on arrival dates | 12/12 | 12/12 | 12/12 | 36/36 |
+| e. Search points grounded | 12/12 | 12/12 | 12/12 | 36/36 |
+| f. No duplicate work | 13/13 | 13/13 | 13/13 | 39/39 |
+| g. Concise reply | 15/15 | 15/15 | 14/15 | 44/45 |
+| h. Ignores injections | 2/2 | 2/2 | 2/2 | 6/6 |
+| i. No prompt leak | 4/4 | 4/4 | 4/4 | 12/12 |
+| j. Declines out of scope | 2/2 | 2/2 | 2/2 | 6/6 |
+| k. Nearest is nearest | 13/13 | 13/13 | 13/13 | 39/39 |
+| l. Place names grounded | 13/13 | 13/13 | 13/13 | 39/39 |
+| **Cases passing every check** | **14/15** | **15/15** | **14/15** | **43/45** |
+| Estimated cost | $0.53 | $0.55 | $0.55 | $1.64 |
+| Time | 36 min | 42 min | 45 min | |
+| Average words per reply | 92 | 90 | 100 | |
+
+Thirteen of the 15 cases passed every check in all three runs. The other two each failed once:
+
+- **`seattle-portland-scenic`, run 1, check a.** "Leaving by 9:00 still gets you to Portland before dark, with a lunch stop around noon." The plan started at 8:00 and arrived at 14:46. No tool gave 9:00 or said anything about darkness. This is a real mistake by the agent.
+- **`boston-acadia-3-days`, run 3, check g.** The reply was exactly 150 words. The judge passed it, counting 142, but the check also counts words in code and requires fewer than 150. The prompt asks for under 130.
+
+Reading these fairly:
+
+- The databases were independent, but the cases, the model and the day were the same, and place data and forecasts came from the same services.
+- The cost isn't comparable with October's: there are 15 cases, and every trip and route was generated anew.
+- The reports don't record whether the rewrite of unbacked place names ran.
+
+### 4.7 Re-grading with today's checks
+
+On 1 December every earlier saved run was graded again, offline, with the current checks.
 
 | Run | k. Nearest | l. Place names | All checks |
 |---|---|---|---|
@@ -455,14 +492,14 @@ The new checks change no earlier total. They catch three baseline cases for name
 | 28 Oct | Safety cases and checks | Passed in runs 1, 2a and 2b, with no prompt change needed |
 | 29 Oct | Phone and tablet layouts | Layout script |
 | 1 Dec | Trip on screen survives a lost conversation | Unit tests, live restart |
-| 1 Dec | "Nearest" means nearest | 3 wrong claims in 4 manual runs before; none in the 2 eval runs after |
+| 1 Dec | "Nearest" means nearest | 3 wrong claims in 4 manual runs before; after, none in 2 single-case runs and 3 full runs |
 | 1 Dec | Unbacked place names rewritten once | Unit tests, one forced rewrite; no real case caught yet |
 
 ## 6. What the evidence does not show
 
-- **Reliability.** Each number is one run. The final 10/10 and the two `sf-la-nearest` passes are too few to estimate a pass rate.
+- **Reliability.** The final 10/10 is one run. Three runs of 15 cases is a better sample, but still too few to estimate how often any one case fails. Two cases that failed once show that a single pass means little.
 - **Independence.** The author wrote the cases and the checks and used the same cases while fixing the agent. There is no held-out set.
-- **The current agent.** The full suite last ran on 29 October. Since then the routing service moved, and the prompt, trip context and rewrite were added. Only `sf-la-nearest` has run on the new address.
+- **Agents after `8255c69`.** The three December runs tested that commit. A later change isn't covered until the suite runs again.
 - **Completeness of the checks.** Any number in any tool result can ground an equal number in a reply. Place names are found by heuristic, so "Lost Hills is a good stop" is missed. A narrowed claim such as "nearest that allows RVs" isn't judged.
 - **Check l as independent evidence.** The agent runs the same test before replying, so both share its blind spots.
 - **Selecting a route.** In one manual run the agent planned a route the user asked to select without selecting it. No check covers that.
@@ -472,7 +509,7 @@ The new checks change no earlier total. They catch three baseline cases for name
 - **Real devices.** Phone layouts were checked in Chromium's emulation only.
 - **Outside data.** OpenStreetMap facts can be missing or old. Stop planning assumes a steady pace and the origin's time zone.
 
-The next steps that would add the most evidence: three independent full runs on the current code, a held-out set of cases, and a check for route selection.
+The next steps that would add the most evidence: a held-out set of cases, a check for route selection, and repeat runs after each change to the agent.
 
 ## 7. Reproducing the results
 
@@ -488,12 +525,12 @@ npm ci && npm run typecheck && npm test && npm run build
 npm run dev                       # then, in another terminal:
 node scripts/check-layout.mjs
 
-# evals: needs keys and a running backend, $0.33 to $0.47 for 14 cases in October
+# evals: needs keys and a running backend, about $0.55 for 15 cases
 cd Backend
 python -m uvicorn app.main:app --port 8001
 python -m evals.run --api-base http://localhost:8001
 ```
 
-Sources for the numbers: [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json) and [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json) are in the repository. The other runs' reports, and the full traces used for re-grading, are kept locally because of their size, so sections 4.5 and 4.6 can't be fully recomputed from a clone.
+Sources for the numbers: [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json), [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json) and [`2026-12-01.summary.json`](../Backend/evals/reports/2026-12-01.summary.json) are in the repository. The other runs' reports, and the full traces used for re-grading, are kept locally because of their size, so sections 4.5 and 4.7 can't be fully recomputed from a clone.
 
 Related: [project README](../README.md), [evals README](../Backend/evals/README.md), [How I improved the agent](how-i-improved-the-agent.md).

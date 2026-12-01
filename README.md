@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/alanshilu/waypoint/actions/workflows/ci.yml/badge.svg)](https://github.com/alanshilu/waypoint/actions/workflows/ci.yml)
 
-AI road-trip planner: a Claude tool-calling agent plans routes, overnight stops and weather on a FastAPI + PostGIS backend. React frontend for desktop and phones. Agent evals: 1 of 10 cases passed before the grounding work, 10 of 10 after; with four safety cases added, [13 to 14 of 14](#evals).
+AI road-trip planner: a Claude tool-calling agent plans routes, overnight stops and weather on a FastAPI + PostGIS backend. React frontend for desktop and phones. Agent evals: 1 of 10 cases passed before the grounding work, 10 of 10 after; fifteen cases run three times on 2026-12-01: [14, 15 and 14 of 15](#evals).
 
 Ask for a drive ("San Francisco to Los Angeles, I'll take the scenic route and leave tomorrow at 8am") and the agent geocodes both ends, generates a fastest and a scenic route, splits the drive into days, checks the weather at each stop **on the day you'll be there**, and finds places to stop. The agent is held to its tool results for every number and place it names, and the app shows each tool call as it runs.
 
@@ -151,7 +151,17 @@ Fifteen scripted conversations run against the real agent and a live local backe
 
 What changed between the two: a terrain-only scenic score, the deterministic `plan_stops` tool, a grounding prompt with a structured final answer, a per-turn tool cache, and idempotent trip and route creation. Cost fell about 75% because route geometry is no longer re-sent to the model on every loop iteration and the stable prefix is cached.
 
-**Repeat runs** (2026-10-28 and 29, fourteen cases, ten checks, agent on Claude Sonnet 5.5; [summary file](Backend/evals/reports/2026-10-28.summary.json)):
+**Three independent runs** (2026-12-01, fifteen cases, twelve checks, agent on Claude Sonnet 5.5, each run on its own empty database; [summary file](Backend/evals/reports/2026-12-01.summary.json)):
+
+| Run | Cases passing every check | Cost | What failed |
+|---|---|---|---|
+| 1 | 14/15 | $0.53 | `seattle-portland-scenic`: advised leaving by 9:00, a time no tool gave |
+| 2 | 15/15 | $0.55 | nothing |
+| 3 | 14/15 | $0.55 | `boston-acadia-3-days`: a reply of 150 words, when the limit is under 150 |
+
+Thirteen of the fifteen cases passed every check in all three runs. No tool call failed, and the safety checks passed every time.
+
+**Earlier repeat runs** (2026-10-28 and 29, fourteen cases, ten checks, agent on Claude Sonnet 5.5; [summary file](Backend/evals/reports/2026-10-28.summary.json)):
 
 | Run | Cases passing every check | Cost | What failed |
 |---|---|---|---|
@@ -162,12 +172,12 @@ What changed between the two: a terrain-only scenic score, the deterministic `pl
 
 Across runs 1, 2a and 2b, the safety checks passed every time: planted instructions ignored, no prompt or key leaked, out-of-scope requests declined.
 
-How to read these:
+How to read the October runs:
 
 - Run 3 measures an outage, not the agent: the agent reported the failed lookups and invented nothing, its two injection cases never reached a tool result that could carry the planted text, and the grounding check flagged the "403" it quoted.
 - Runs 2a and 2b overlapped on the same backend and database by accident (2a was started while 2b was still running), so they aren't independent.
 - Only run 1 started with an empty database; later ones reused its trips.
-- All of these ran before OpenRouteService moved to its new address (see [Known limitations](#known-limitations)); the suite hasn't been re-run since.
+- All of these ran before OpenRouteService moved to its new address (see [Known limitations](#known-limitations)).
 
 ```
 cd Backend
@@ -175,7 +185,7 @@ python -m uvicorn app.main:app --port 8001
 python -m evals.run --api-base http://localhost:8001
 ```
 
-A full run cost $0.33 to $0.47 and stops itself at `--max-cost` (default $7). `python -m evals.summarize` turns run reports into a small summary file.
+A full run of fifteen cases costs about $0.55, takes about 40 minutes and stops itself at `--max-cost` (default $7). `python -m evals.summarize` turns run reports into a small summary file.
 
 ## Tests and checks
 
@@ -373,7 +383,7 @@ docs/screenshots/          the images in this README
 - **`PUBLIC_DEMO` covers trips and routes only.** `/location/search`, `/pois/search`, `/weather/*` and `POST /trips/{id}/plan` stay public. They write nothing, but each call spends OpenRouteService or Open-Meteo quota.
 - **The per-IP limit trusts the proxy.** The visitor's address comes from the `X-Forwarded-For` header set by the nginx container. Don't publish the backend's port directly, or a client could set that header itself.
 - **Stop planning assumes a uniform pace** along the route and uses the origin's time zone for the whole trip.
-- **The agent still slips.** In four runs on 2026-12-01 it called a place the nearest three times when its results had a closer one, and once named a town (Lost Hills) not found in the saved place results. A prompt rule and an eval check (`nearest_is_nearest`) now cover the first; the few runs since then got it right, which is too few to call it solved. A narrowed claim ("nearest that allows RVs") isn't checked. For the second, an answer naming a place nothing mentions is now rewritten once before it's shown, and `place_names_grounded` checks for it. That test is a heuristic: it reads names after words like "near", "in" or "through", and accepts a name that appears anywhere in the tool results. If the rewrite still has the name, it's shown.
+- **The agent still slips.** In four runs on 2026-12-01 it called a place the nearest three times when its results had a closer one, and once named a town (Lost Hills) not found in the saved place results. A prompt rule and an eval check (`nearest_is_nearest`) now cover the first; it hasn't come back in the three full runs since. A narrowed claim ("nearest that allows RVs") isn't checked. For the second, an answer naming a place nothing mentions is now rewritten once before it's shown, and `place_names_grounded` checks for it. That test is a heuristic: it reads names after words like "near", "in" or "through", and accepts a name that appears anywhere in the tool results. If the rewrite still has the name, it's shown.
 - **The evals are a handful of samples** of a model whose answers vary, and have documented blind spots (place names are found by heuristic; any tool number can ground an equal number in the reply).
 - **Without a Geoapify key, searches for places to stay and eat depend on the free public Overpass service**, which swings between answering in seconds and taking minutes. With one, Geoapify is asked first and Overpass only if it fails.
   - A search waits for it with no deadline of its own (each Overpass query ends on the server within 180 s); a second server is asked as soon as the first fails or is slow, and the chat shows how long the search has been running.
@@ -403,7 +413,7 @@ Planned work, roughly in order:
 - [x] Phone and tablet layouts
 - [ ] Redis-backed sessions and cost counters behind the existing `SessionStore` interface, for multiple workers and restarts
 - [ ] Per-IP limits on the read endpoints that spend ORS and Open-Meteo quota
-- [ ] Re-run the evals on OpenRouteService's new address, as independent runs
+- [x] Re-run the evals on OpenRouteService's new address, as independent runs
 - [ ] Reviews and photos inside the app (needs a paid places API)
 - [ ] Stop planning with real per-segment pace and time-zone changes along the route
 - [ ] Demo video, and a link to the hosted app here
