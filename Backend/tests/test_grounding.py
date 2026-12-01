@@ -1,4 +1,4 @@
-"""Place names no tool returned: finding them, and the agent's one rewrite."""
+"""Place names and clock times no tool returned: finding them, and the agent's one rewrite."""
 
 import json
 from contextlib import nullcontext
@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from anthropic.types.beta import BetaMessage, BetaTextBlock, BetaToolUseBlock, BetaUsage
 
-from app.agent.grounding import ungrounded_places
+from app.agent.grounding import ungrounded_places, ungrounded_times
 from app.agent.history import APP_CHECK, to_jsonable, trim_history
 from app.agent.orchestrator import Agent
 
@@ -43,6 +43,39 @@ def test_names_from_the_tools_or_the_user_pass(text):
 
 def test_part_of_another_word_is_not_a_match():
     assert ungrounded_places("Stop in Mari.", SOURCES) == ["Mari"]
+
+
+# --- clock times
+
+TIMES = ["Seattle to Portland. Can we have dinner at 7:30 pm?",
+         json.dumps({"start": "2026-12-02T08:00-08:00", "stops": [{"arrival_time": "2026-12-02T14:46-08:00"}],
+                     "places": [{"facts": ["hours: Mo-Su 11:00-21:00"]}], "notes": ["driving reaches noon"]})]
+NINE = "Departure: Leaving by 9:00 still gets you to Portland before dark, with a lunch stop around noon."
+
+
+def test_finds_the_time_the_tools_never_gave():
+    # the reply of 2026-12-01, full run 1: the plan started at 8:00
+    assert ungrounded_times(NINE, TIMES) == ["9:00"]
+    assert ungrounded_times("Leave at 9:00, yes, 9:00, or 6 a.m.", TIMES) == ["9:00", "6 a.m"]
+    assert ungrounded_times("Arrive at 2:45 pm.", TIMES) == ["2:45 pm"]  # to the minute
+
+
+@pytest.mark.parametrize("text", [
+    "An 8:00 start arrives at 14:46.",
+    "Leave at 8 am, arrive at 2:46 p.m.",
+    "Leave at 8 am; open 11 am to 9 pm.",
+    "Open 11:00-21:00.",
+    "Dinner at 19:30, or 7:30pm.",
+    "Lunch at 12:00, or 12 pm.",
+    "A 6.8 hour drive of 188.1 miles, 45% rain, I-5 and US-101, 2 x 1.75, 47°F on Dec 2.",
+    "2026-12-02T08:00-08:00",
+])
+def test_times_from_the_tools_or_the_user_pass(text):
+    assert ungrounded_times(text, TIMES) == []
+
+
+def test_a_utc_offset_is_not_a_time_of_day():
+    assert ungrounded_times("Leave at 5:00.", ["2026-12-02T08:00-05:00", "2026-12-02T08:00:00+05:00"]) == ["5:00"]
 
 
 # --- the agent
@@ -94,6 +127,25 @@ def test_an_invented_town_is_rewritten_before_anyone_sees_it():
 def test_a_place_reason_is_checked_too():
     turn, _ = run(call_tool(), answer("Ok.", "0.8 mi from Lost Hills"), answer("Ok.", "0.8 mi from the stop"))
     assert turn.final_answer["places"][0]["reason"] == "0.8 mi from the stop"
+
+
+def test_an_invented_time_is_rewritten_before_anyone_sees_it():
+    turn, clients = run(call_tool(), answer("Leaving by 9:00 gets you there before dark."), answer("Leave in the morning."))
+    assert turn.reply == "Leave in the morning."
+    note = clients.sent[-1][-1]["content"]
+    assert note.startswith(APP_CHECK) and "9:00" in note and "time" in note and "county" not in note
+
+
+def test_a_place_and_a_time_share_the_one_rewrite():
+    turn, clients = run(call_tool(), answer("Lunch near Lost Hills at 9:00."), answer("Lunch near Lost Hills."))
+    note = clients.sent[-1][-1]["content"]
+    assert "Lost Hills, 9:00" in note and "county" in note
+    assert turn.reply == "Lunch near Lost Hills." and turn.usage.requests == 3
+
+
+def test_a_time_the_user_gave_is_not_rewritten():
+    turn, _ = run(answer("Leaving at 9:00 works."), message="SF to LA, leaving 9am")
+    assert turn.usage.requests == 1
 
 
 def test_only_one_rewrite():

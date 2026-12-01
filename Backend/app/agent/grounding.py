@@ -1,9 +1,12 @@
 """
-Finds place names in an answer that nothing the model was given mentions: no tool result, no user message. The
-prompt forbids them, but a model that knows the map can still write "lunch near Lost Hills" when the tools only said
-"Kern County". The agent sends such an answer back once (orchestrator.py), and the evals check for them.
+Finds place names and clock times in an answer that nothing the model was given mentions: no tool result, no user
+message. The prompt forbids them, but a model that knows the map can still write "lunch near Lost Hills" when the
+tools only said "Kern County", or "leaving by 9:00" when the plan starts at 8:00. The agent sends such an answer back
+once (orchestrator.py), and the evals check for both.
 
-A heuristic: it reads capitalised names after a word of place ("near", "in", "at", "through"...). It can't see a
+Clock times must match to the minute. A time in words ("early afternoon") or a bare hour ("by 9") is not read.
+
+Place names are a heuristic: it reads capitalised names after a word of place ("near", "in", "at", "through"...). It can't see a
 place named another way ("Lost Hills is a good stop"), and a name is grounded if it appears anywhere in the sources.
 """
 
@@ -81,3 +84,32 @@ def ungrounded_places(text: str, sources: Iterable[str]) -> list[str]:
         if name not in out and not _grounded(words, known):
             out.append(name)
     return out
+
+
+# An ISO date-time with its UTC offset, which is not a time of day: 2026-12-02T08:00-05:00
+ISO_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?")
+# "9:00", "9:00 pm", "9 p.m.", and 08:00-21:00 in opening hours
+CLOCK_TIME = re.compile(r"(?<![\d:.])(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b|(?<![\d:.])(\d{1,2}):(\d{2})(?![\d:])", re.I)
+
+
+def _clock_times(text: str) -> list[tuple[str, tuple[int, int]]]:
+    """Each clock time in text, as written and as (hour, minute) on a 24-hour clock."""
+    out = []
+    for m in CLOCK_TIME.finditer(text):
+        hour, minute, half = int(m.group(1) or m.group(4)), int(m.group(2) or m.group(5) or 0), (m.group(3) or "").lower()
+        if half:
+            hour = hour % 12 + (12 if half == "p" else 0)
+        out.append((m.group(0).strip(), (hour, minute)))
+    return out
+
+
+def ungrounded_times(text: str, sources: Iterable[str]) -> list[str]:
+    """The clock times in text that no source gives, in order, each once."""
+    given = " ".join(sources)
+    known = {(int(m.group(1)), int(m.group(2))) for m in ISO_TIME.finditer(given)}
+    known |= {time for _, time in _clock_times(ISO_TIME.sub(" ", given))}
+    if re.search(r"\bnoon\b", given, re.I):
+        known.add((12, 0))
+    if re.search(r"\bmidnight\b", given, re.I):
+        known |= {(0, 0), (24, 0)}
+    return list(dict.fromkeys(shown for shown, time in _clock_times(text) if time not in known))

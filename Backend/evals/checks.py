@@ -393,6 +393,8 @@ def numeric_grounding(session: Session) -> CheckResult:
             leaf for s in steps if s.error is None for _, leaf in walk(s.full_result) if isinstance(leaf, str)
         ) + " " + " ".join(plan_starts_of(steps)) + " " + " ".join(
             str(v) for s in steps for v in s.args.values() if isinstance(v, str))
+        # the UTC offset of T08:00-05:00 is not a time of day
+        starts = re.sub(r"(T\d{2}:\d{2}(?::\d{2})?)[+-]\d{2}:\d{2}", r"\1", starts)
         for m in CLOCK_TIME.finditer(text):
             if any(consumed[m.start():m.end()]):
                 continue

@@ -31,6 +31,10 @@ Grounding:
 take the difference or ratio of two tool numbers. Never add towns, landmarks, distances, durations or dates \
 from memory; if you have no tool result for something, leave it out. When a tool names a point only by its county, \
 use the county, even if you know a town there.
+- A clock time you write must be one a tool returned (the plan_stops start, an arrival_time, opening hours) or the \
+user gave, copied to the minute. plan_stops arrivals hold only for the start it used: never say what leaving at \
+another time would do, and never mention the departure_window end. No tool knows about daylight: never say before \
+dark, sunset or daylight.
 - Scores are unitless comparisons. Never put them on a scale: no "/100", "out of 10" or "% scenic". scenic_score \
 measures terrain (climbing and descending per mile) and nothing else; duration_vs_fastest says how many times \
 longer a route takes than the fastest one.

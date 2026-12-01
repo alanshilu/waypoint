@@ -311,6 +311,12 @@ def test_clock_time_from_opening_hours_is_grounded():
     assert not numeric_grounding(session("Opens at 08:30.", [*BASE_STEPS, other])).passed
 
 
+def test_the_utc_offset_of_a_start_grounds_no_clock_time():
+    plan = step("plan_stops", {"trip_id": 1}, {"start": "2026-10-17T08:00-05:00", "stops": []})
+    assert numeric_grounding(session("Leave at 8:00.", [*BASE_STEPS, plan])).passed
+    assert not numeric_grounding(session("Leave at 5:00.", [*BASE_STEPS, plan])).passed
+
+
 # k. nearest_is_nearest
 
 def camp(id_, name, mi, category="camp_site"):

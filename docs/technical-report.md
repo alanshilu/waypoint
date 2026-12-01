@@ -160,7 +160,7 @@ sequenceDiagram
             A-->>U: step shown as done or failed
         else model gives its answer
             M-->>A: JSON in a fixed schema
-            Note over A: are all place names backed by the tools?
+            Note over A: are all place names and clock times backed by the tools?
             A->>M: if not, rewrite once
         end
     end
@@ -188,7 +188,7 @@ sequenceDiagram
 | Structured answer | JSON schema with stop ids and place ids | API schema |
 | Id filtering | A stop or place id that no tool returned is dropped from the map and lists | Code |
 | Failed calls | A tool that reports a failure is a failure, for the model and in the chat | Code |
-| Place-name check | An answer naming a place nothing mentions is rewritten once | Code, by heuristic |
+| Place-name and clock-time check | An answer with a place or a clock time nothing mentions is rewritten once | Code, by heuristic for places |
 | Prompt rules | Numbers, dates and names only from tool results; no score scales; "nearest" only when it is | Model follows instructions |
 | Evals | Check the result of all of the above | Offline |
 
@@ -206,7 +206,7 @@ Results from 1 December 2026.
 
 | Type | Tool | What it covers | Result |
 |---|---|---|---|
-| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 309 passed, 1 skipped |
+| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 323 passed, 1 skipped |
 | Unit tests, frontend | Node test runner | Google Maps links, GPX, share links | 8 passed |
 | Static checks | ruff, TypeScript | Lint and types | 0 problems |
 | Build | Vite | Production bundle (warns that one chunk is over 500 kB) | Builds |
@@ -221,9 +221,9 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | Area | File | Tests |
 |---|---|---|
 | Agent API: sessions, streaming, timeouts, errors | `test_agent_api.py` | 16 |
-| Place names no tool returned, and the rewrite | `test_grounding.py` | 19 |
+| Place names and clock times no tool returned, and the rewrite | `test_grounding.py` | 32 |
 | Trip on screen reaching a lost conversation | `test_trip_context.py` | 7 |
-| Eval checks, on synthetic sessions | `test_eval_checks.py` | 39 |
+| Eval checks, on synthetic sessions | `test_eval_checks.py` | 40 |
 | Eval summaries | `test_eval_summary.py` | 1 |
 | OpenRouteService retries, deadlines, failed steps | `test_ors_retry.py` | 44 |
 | Route generation | `test_routing.py` | 8 |
@@ -241,7 +241,7 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | User's own key | `test_own_key.py` | 11 |
 | Settings | `test_settings.py` | 8 |
 | Health and readiness | `test_health.py` | 4 |
-| **Total** | 23 files | **310** |
+| **Total** | 23 files | **324** |
 
 There is no test that reads or writes a real database. Queries and migrations were checked live instead.
 
@@ -285,6 +285,11 @@ There is no test that reads or writes a real database. Queries and migrations we
 | Using the app | A lost conversation forgot the trip on screen | The trip is passed to the new conversation |
 | Using the app | "Nearest" was said of a place that wasn't | Prompt rule, check and case |
 | Using the app | A town that no tool returned was named | One rewrite, prompt rule and check |
+| Full eval run | A departure time that no tool gave (9:00) | One rewrite and prompt rule |
+| Writing the 9:00 fix | Check a took the UTC offset in `08:00-05:00` as a clock time, 5:00 | Offsets skipped, with a test |
+| Reading live replies | A reply gave a wrong weekday ("Thursday, December 4", a Friday) | Open |
+| Live run | Overpass dropping the connection mid-answer gave HTTP 500 from place search | Open |
+| Live run | The agent selected a route the user hadn't asked to select, and said so | Open |
 | Reading eval evidence | Checks flagged correct replies (opening hours, "Motel 8 Maricopa" as 8 March, "Leave Sunday" as a place) | Checks fixed, with tests |
 
 ## 4. Evaluations
@@ -392,8 +397,9 @@ Reading these fairly:
 | 1 Dec | Full run 1, empty database | 14/15 | $0.53 | `seattle-portland-scenic`: "leaving by 9:00", which no tool gave |
 | 1 Dec | Full run 2, empty database | 15/15 | $0.55 | |
 | 1 Dec | Full run 3, empty database | 14/15 | $0.55 | `boston-acadia-3-days`: 150 words, and the limit is under 150 |
+| 1-2 Dec | After the 9:00 fix, four cases | 6/6 | $0.23 | The scenic case three times, the others once |
 
-Total recorded cost: $4.86. "Cases passed" is the grade at the time of the run.
+Total recorded cost: $5.09. "Cases passed" is the grade at the time of the run.
 
 The per-check totals for the October runs 1 to 3:
 
@@ -445,8 +451,23 @@ Reading these fairly:
 - The databases were independent, but the cases, the model and the day were the same, and place data and forecasts came from the same services.
 - The cost isn't comparable with October's: there are 15 cases, and every trip and route was generated anew.
 - The reports don't record whether the rewrite of unbacked place names ran.
+- **Two kinds of mistake pass the checks.** Reading the replies afterwards found five that mention daylight ("in daylight", "before dark"), which no tool reports. One of them is the failed reply above, and four passed. One in run 2 says "Thursday, December 4", which is a Friday. Counting that reply as wrong, run 2 would be 14 of 15.
 
-### 4.7 Re-grading with today's checks
+### 4.7 After the three runs: the 9:00 fix
+
+The fix is not in the scores above. The app now looks for clock times before a reply is shown, as it does for place names, and the prompt forbids describing other departure times and daylight.
+
+| Evidence | Result |
+|---|---|
+| Detector over 142 saved replies, 79 with a clock time | Flags one, the 9:00 reply |
+| `seattle-portland-scenic`, live, three times | 3/3 |
+| `sf-la-backroads-stops`, `sf-la-nearest` and `austin-sf-departure`, live, once each | 3/3 |
+| Invented times or daylight claims in those six cases | None |
+| Cost | $0.23 |
+
+Six cases are too few to show that the mistake is gone. The reports don't record whether a rewrite was needed. The weekday mistake came back in `austin-sf-departure`, and in one of the three scenic runs the agent selected a route without being asked. No check covers either, and neither is fixed.
+
+### 4.8 Re-grading with today's checks
 
 On 1 December every earlier saved run was graded again, offline, with the current checks.
 
@@ -494,22 +515,24 @@ The new checks change no earlier total. They catch three baseline cases for name
 | 1 Dec | Trip on screen survives a lost conversation | Unit tests, live restart |
 | 1 Dec | "Nearest" means nearest | 3 wrong claims in 4 manual runs before; after, none in 2 single-case runs and 3 full runs |
 | 1 Dec | Unbacked place names rewritten once | Unit tests, one forced rewrite; no real case caught yet |
+| 2 Dec | Unbacked clock times rewritten once, no daylight claims | Unit tests, 142 saved replies, 6 of 6 live cases |
 
 ## 6. What the evidence does not show
 
 - **Reliability.** The final 10/10 is one run. Three runs of 15 cases is a better sample, but still too few to estimate how often any one case fails. Two cases that failed once show that a single pass means little.
 - **Independence.** The author wrote the cases and the checks and used the same cases while fixing the agent. There is no held-out set.
-- **Agents after `8255c69`.** The three December runs tested that commit. A later change isn't covered until the suite runs again.
+- **Agents after `8255c69`.** The three December runs tested that commit. The 9:00 fix changed the prompt after them and has run on four cases only, so the full suite hasn't tested it.
 - **Completeness of the checks.** Any number in any tool result can ground an equal number in a reply. Place names are found by heuristic, so "Lost Hills is a good stop" is missed. A narrowed claim such as "nearest that allows RVs" isn't judged.
 - **Check l as independent evidence.** The agent runs the same test before replying, so both share its blind spots.
-- **Selecting a route.** In one manual run the agent planned a route the user asked to select without selecting it. No check covers that.
+- **Selecting a route.** In one manual run the agent planned a route the user asked to select without selecting it. In one live case it selected a route nobody asked for. No check covers either.
+- **Weekdays and daylight.** No check compares a weekday with its date: three saved replies to `austin-sf-departure` (29 October, 1 and 2 December) get it wrong. No check reads daylight claims.
 - **Quality of advice.** The evals test whether claims are backed and concise, not whether the trip is a good one.
 - **Safety in depth.** Four cases with one planted text are a smoke test, not a red team.
 - **Scale.** There was no load test, and the backend is built to run as one process.
 - **Real devices.** Phone layouts were checked in Chromium's emulation only.
 - **Outside data.** OpenStreetMap facts can be missing or old. Stop planning assumes a steady pace and the origin's time zone.
 
-The next steps that would add the most evidence: a held-out set of cases, a check for route selection, and repeat runs after each change to the agent.
+The next steps that would add the most evidence: a held-out set of cases, checks for route selection and weekdays, and repeat runs after each change to the agent.
 
 ## 7. Reproducing the results
 
@@ -531,6 +554,6 @@ python -m uvicorn app.main:app --port 8001
 python -m evals.run --api-base http://localhost:8001
 ```
 
-Sources for the numbers: [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json), [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json) and [`2026-12-01.summary.json`](../Backend/evals/reports/2026-12-01.summary.json) are in the repository. The other runs' reports, and the full traces used for re-grading, are kept locally because of their size, so sections 4.5 and 4.7 can't be fully recomputed from a clone.
+Sources for the numbers: [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json), [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json) and [`2026-12-01.summary.json`](../Backend/evals/reports/2026-12-01.summary.json) are in the repository. The other runs' reports, and the full traces used for re-grading, are kept locally because of their size, so sections 4.5, 4.7 and 4.8 can't be fully recomputed from a clone.
 
 Related: [project README](../README.md), [evals README](../Backend/evals/README.md), [How I improved the agent](how-i-improved-the-agent.md).

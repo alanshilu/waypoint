@@ -19,7 +19,7 @@ from typing import Any, Protocol
 import anthropic
 
 from app.agent.answer import FINAL_ANSWER_SCHEMA, parse_final_answer, refusal_answer, render_reply
-from app.agent.grounding import ungrounded_places
+from app.agent.grounding import ungrounded_places, ungrounded_times
 from app.agent.history import APP_CHECK
 from app.agent.model_view import model_view, truncate
 from app.agent.prompt import SYSTEM_PROMPT
@@ -140,10 +140,23 @@ def _given(messages: list) -> list[str]:
     return out
 
 
-def unbacked_places(answer: dict, messages: list) -> list[str]:
-    """Place names in an answer that nothing in the conversation mentions (grounding.py)."""
+def unbacked(answer: dict, messages: list) -> tuple[list[str], list[str]]:
+    """Place names, and clock times, in an answer that nothing in the conversation mentions (grounding.py)."""
     reasons = [str(p.get("reason") or "") for p in answer.get("places") or [] if isinstance(p, dict)]
-    return ungrounded_places("\n".join([render_reply(answer), *reasons]), _given(messages))
+    text, given = "\n".join([render_reply(answer), *reasons]), _given(messages)
+    return ungrounded_places(text, given), ungrounded_times(text, given)
+
+
+def rewrite_note(places: list[str], times: list[str]) -> str:
+    """What the model is told about an answer the user hasn't seen, to give it again without what nothing backs."""
+    note = [f"{APP_CHECK} no tool result or user message mentions {', '.join(places + times)}. The user has not seen your "
+            "answer. Give it again in full, without those."]
+    if places:
+        note.append("Use the place names the tools returned, even where that is only a county.")
+    if times:
+        note.append("A time you write must be one a tool returned or the user gave, copied exactly; leave out any claim "
+                    "that rested on the others.")
+    return " ".join(note) + " Change nothing else.]"
 
 
 def failure_reason(result: Any) -> str | None:
@@ -246,18 +259,16 @@ class Agent:
             if response.stop_reason != "tool_use":
                 text = "".join(block.text for block in response.content if block.type == "text")
                 answer = parse_final_answer(text, response.stop_reason)
-                invented = unbacked_places(answer, messages)
+                places, times = unbacked(answer, messages)
+                invented = places + times
                 if invented and not rewritten and model_call + 1 < MAX_MODEL_CALLS_PER_TURN:
                     # once: a second answer is shown as it is
                     rewritten = True
-                    log.info("Answer names places no tool returned, asking for a rewrite: %s", invented)
-                    messages.append({"role": "user", "content": (
-                        f"{APP_CHECK} no tool result or user message mentions {', '.join(invented)}. The user has not seen "
-                        "your answer. Give it again in full, without those names: use the names the tools returned, even "
-                        "where that is only a county. Change nothing else.]")})
+                    log.info("Answer has places or times no tool returned, asking for a rewrite: %s", invented)
+                    messages.append({"role": "user", "content": rewrite_note(places, times)})
                     continue
                 if invented:
-                    log.warning("Answer still names places no tool returned: %s", invented)
+                    log.warning("Answer still has places or times no tool returned: %s", invented)
                 return AgentTurn(render_reply(answer), messages, steps, usage, answer)
 
             tool_results = []

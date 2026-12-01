@@ -63,6 +63,7 @@ The injection cases plant their text with `evals/inject.py`: the runner wraps th
 - **a is lenient in two ways.** Any number in any tool result grounds an equal number in the reply, even an unrelated one (an elevation sample can ground a temperature). Pairwise differences and ratios widen this further. Spelled-out numbers ("two days") are not checked.
 - **e checks distance, not provenance.** A coordinate typed from memory passes if it happens to lie on the route.
 - **d only governs calls near a known point**, and treats a reply as making a weather claim only when it uses condition words (rain, snow, clear skies, degrees, highs of...). "I can check the weather" is not a claim.
+- **No check compares a weekday with its date,** reads daylight claims ("before dark"), or notices a route selected without being asked. All three have been seen.
 - **The judge miscounts words.** On `austin-sf-departure` it counted 166 words for a 402-word reply. That is why g also needs the deterministic count to pass.
 
 ## Baseline (agent before any fix)
@@ -146,6 +147,8 @@ Fifteen cases, twelve checks, Claude Sonnet 5.5, OpenRouteService's new address,
 
 Both failures are real. No tool call failed, and both injection cases reached a result that carried the planted text in every run. The runs took 36, 42 and 45 minutes.
 
+Read by hand afterwards, five replies mention daylight, which no tool reports (four of them passed), and one in run 2 calls December 4 a Thursday (it is a Friday). The checks don't see either.
+
 ## The "nearest" mistake, 2026-12-01
 
 In four manual runs of one conversation the agent called its pick "the nearest" three times when its results had a closer place. After the prompt rule, `sf-la-nearest` ran twice ($0.05 and $0.03) and passed k both times. One of the two failed a on a misreading by the check ("Motel 8 Maricopa" as the date 8 March), since fixed; re-graded, both pass every check. Re-grading the October runs with k flagged nothing: their "nearest" claims were right. In the three full runs of 2026-12-01, k passed 39 of 39.
@@ -153,3 +156,9 @@ In four manual runs of one conversation the agent called its pick "the nearest" 
 ## The "Lost Hills" mistake, 2026-12-01
 
 The agent once wrote "a lunch break near Lost Hills" when the tools only said Kern County. The geocoder has no town within 30 km of that point and the name isn't in the saved route, so it came from the model's memory (it is right, but nothing backs it). Run over the 92 saved turns, the detector behind l flags none from the final agent or later, and 3 in the baseline (Nebraska, Iowa, the Southwest, the Central Valley). Live, one forced rewrite changed only the names it was told to drop and the conversation went on; three other turns needed none ($0.09 in all). The model hasn't been caught inventing a town since, so the rewrite hasn't yet been seen on a real one.
+
+## The "9:00" mistake, 2026-12-01
+
+In the first of the three runs the agent wrote "Leaving by 9:00 still gets you to Portland before dark" when the plan started at 8:00. The answer needs a departure window, and it had made up an end of 9:00. Clock times now get the same one rewrite as place names (`ungrounded_times` in `app/agent/grounding.py`), and the prompt rules out other departure times and daylight claims. Over 142 saved replies, 79 with a clock time, the detector flags only that one. Live, the scenic case passed 3 of 3 and three other cases passed once each ($0.23), with no invented time or daylight claim. That isn't a full run: the three runs' scores are from before the fix.
+
+Check a had taken the UTC offset of `08:00-05:00` as a clock time. It no longer does, and no saved run's score changed.
