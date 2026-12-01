@@ -233,6 +233,8 @@ export interface ChatMessage {
   chips: string[];
   /** The turn failed; the text is the error and the UI offers a retry. */
   failed?: boolean;
+  /** Shown above the reply: the agent had lost the conversation and started again */
+  note?: string;
 }
 
 /** Where a turn's tool calls came from, shown in the trace drawer. */
@@ -254,6 +256,8 @@ export interface AgentTurnResult extends AgentReply {
   places?: PlaceGroup[];
   /** The overnight stops the agent planned this turn, for the Google Maps link and the GPX file */
   plannedStops?: PlannedStop[];
+  /** The backend had forgotten the conversation, so a new one was started for this message */
+  restarted?: boolean;
   chips: string[];
   failed?: boolean;
 }

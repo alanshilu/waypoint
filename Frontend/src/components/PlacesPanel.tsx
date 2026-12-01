@@ -38,7 +38,7 @@ export default function PlacesPanel({ groups, hovered, onHover }: Props) {
     >
       <span className={`place-glyph ${placeGlyph(place)}`} aria-hidden="true" />
       <span className="place-name">
-        {place.recommended && <span className="sr-only">Recommended: </span>}
+        {place.recommended && <span className="place-pick">Agent&rsquo;s pick</span>}
         {/* reviews, photos and hours are on Google Maps; OpenStreetMap has none */}
         <a className="place-link" href={placeMapsUrl(place)} target="_blank" rel="noreferrer" title="Reviews and photos on Google Maps">
           {place.name}

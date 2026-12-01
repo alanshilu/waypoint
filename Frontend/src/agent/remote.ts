@@ -92,16 +92,26 @@ export function createRemoteAgent(agent: AgentApi, trips: Pick<TripApi, "getTrip
       };
 
       const ask = (sessionId: string) =>
-        agent.streamAgentMessage({ session_id: sessionId, message, selected_route_id: context.userSelectedRouteId }, onEvent);
+        agent.streamAgentMessage(
+          {
+            session_id: sessionId,
+            message,
+            selected_route_id: context.userSelectedRouteId,
+            trip_public_id: context.trip?.public_id ?? null,
+          },
+          onEvent,
+        );
 
       let sessionId = sessions.get() ?? (await agent.createAgentSession());
       sessions.set(sessionId);
       let response: AgentApiResponse;
+      let restarted = false;
       try {
         response = await ask(sessionId);
       } catch (error) {
         // Sessions expire after a while without use (AGENT_SESSION_TTL_S), and restart with the backend: start a new one once
         if (!(error instanceof ApiError && error.code === "unknown_session")) throw error;
+        restarted = true;
         sessionId = await agent.createAgentSession();
         sessions.set(sessionId);
         response = await ask(sessionId);
@@ -141,6 +151,7 @@ export function createRemoteAgent(agent: AgentApi, trips: Pick<TripApi, "getTrip
         selectedRouteId: trip?.selected_route_id ?? undefined,
         pois,
         places,
+        restarted,
         plannedStops: response.planned_stops.length > 0 ? response.planned_stops : undefined,
         chips: trip ? agentChips(trip) : [],
       };

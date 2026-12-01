@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from functools import partial
+import uuid
 from typing import Any, Protocol
 
 from fastapi import APIRouter, Depends, Header, Request
@@ -31,6 +31,7 @@ from app.agent.limits import AgentLimits, InMemoryLimits
 from app.agent.orchestrator import Agent, AgentTurn, get_agent
 from app.agent.responses import build_response, user_text
 from app.agent.sessions import InMemorySessionStore, Session, SessionStore
+from app.agent.trip_context import DbTripContext, TripContext, context_for
 from app.core.config import settings
 from app.core.db import SessionLocal
 from app.services import sharing
@@ -63,6 +64,8 @@ class AgentMessageIn(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     # The route the user picked in the app since the last message, so the agent knows about it
     selected_route_id: int | None = None
+    # The trip on screen, by its unguessable id; used only when the conversation has no history
+    trip_public_id: uuid.UUID | None = None
 
 
 def finish(store: SessionStore, session: Session, turn: AgentTurn) -> dict[str, Any]:
@@ -94,6 +97,20 @@ def get_plan_store() -> PlanStore:
     return _plans
 
 
+_trips: TripContext = DbTripContext()
+
+
+def get_trip_context() -> TripContext:
+    """FastAPI dependency; tests override it."""
+    return _trips
+
+
+def message_text(body: AgentMessageIn, session: Session, trips: TripContext) -> str:
+    """What the model is sent. Reads the database for a conversation with no history, so run it in a worker thread."""
+    context = context_for(trips, body.trip_public_id) if not session.messages else None
+    return user_text(body.message, body.selected_route_id, context)
+
+
 def keep_plan(plans: PlanStore, response: dict[str, Any]) -> None:
     """Keeps the turn's planned stops and places for the trip's share link. A failure here never fails the turn."""
     snapshot = sharing.plan_snapshot(response)
@@ -123,6 +140,7 @@ async def agent_message(
     limits: AgentLimits = Depends(get_limits),
     agent: Agent = Depends(get_agent),
     plans: PlanStore = Depends(get_plan_store),
+    trips: TripContext = Depends(get_trip_context),
     x_anthropic_key: str | None = Header(default=None, alias=OWN_KEY_HEADER),
 ):
     try:
@@ -133,7 +151,10 @@ async def agent_message(
     lock = store.lock(session.id)
     try:
         loop = asyncio.get_running_loop()
-        work = partial(agent.run, list(session.messages), user_text(body.message, body.selected_route_id), api_key=key)
+
+        def work() -> AgentTurn:
+            return agent.run(list(session.messages), message_text(body, session, trips), api_key=key)
+
         turn = await asyncio.wait_for(loop.run_in_executor(None, work), timeout=settings.agent_timeout_s)
         response = finish(store, session, turn)
         await asyncio.to_thread(keep_plan, plans, response)
@@ -155,6 +176,7 @@ async def agent_message_stream(
     limits: AgentLimits = Depends(get_limits),
     agent: Agent = Depends(get_agent),
     plans: PlanStore = Depends(get_plan_store),
+    trips: TripContext = Depends(get_trip_context),
     x_anthropic_key: str | None = Header(default=None, alias=OWN_KEY_HEADER),
 ):
     """
@@ -178,7 +200,7 @@ async def agent_message_stream(
 
     def work() -> None:
         try:
-            turn = agent.run(list(session.messages), user_text(body.message, body.selected_route_id), on_event, api_key=key)
+            turn = agent.run(list(session.messages), message_text(body, session, trips), on_event, api_key=key)
             loop.call_soon_threadsafe(queue.put_nowait, ("done", turn))
         except Exception as e:  # noqa: BLE001 - reported as an error event
             loop.call_soon_threadsafe(queue.put_nowait, ("error", e))

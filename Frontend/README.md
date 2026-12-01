@@ -63,7 +63,7 @@ npm run fixture     # regenerate src/fixtures/trip.sf-la.json
 
 - **The chat is the real Claude agent.** Messages go to the backend's `POST /agent/message/stream`. Each tool call appears as it happens ("Searching routes…"), and the trace drawer shows its latency and the tokens of the model call that made it. Mock mode instead runs a scripted stand-in over the fixtures (`src/agent/scripted.ts`).
 - **The map follows the agent.** After each reply the UI reloads the trip with `GET /trips/{id}`, so the map, cards and elevation chart show what the agent created or selected. The stop list shows the agent's planned overnight stops, or its last search for places nearby.
-- **Reloading keeps the trip.** The trip id is kept in the URL (`?trip=24`) and in local storage. The agent conversation id is kept in local storage; if the backend restarted and forgot it, the UI starts a new conversation by itself.
+- **Reloading keeps the trip.** The trip id is kept in the URL (`?trip=24`) and in local storage. The agent conversation id is kept in local storage; if the backend restarted and forgot it, the UI starts a new conversation by itself, tells it which trip is on screen (by `public_id`), and says so above the reply.
 - **Picking a route on the map tells the agent.** The next message carries the selected route id.
 - **Errors show in the chat** with a "Try again" button: backend unreachable, rate limited (10 messages a minute per conversation), agent timeout, or the AI service unavailable.
 - **Elevation chart for new routes only.** Routes saved before the backend kept elevation have none; for those the panel is hidden.

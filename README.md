@@ -32,7 +32,7 @@ Ask for a drive ("San Francisco to Los Angeles, I'll take the scenic route and l
 - **Grounded answers.** The agent may only state numbers, dates and places that appear in its tool results, and it reports a failed tool rather than filling the gap. It treats text inside place names as data: the [evals](#evals) plant instructions there and check that it ignores them.
 - **Visible reasoning.** Each step streams to the chat as it runs (server-sent events), with a tick, or a red cross and the reason when it fails. The developer view adds tool names, timings and a trace drawer.
 - **Retries.** OpenRouteService calls that time out, or get HTTP 429 or 5xx, are retried with backoff, inside the agent turn's time limit.
-- **Where to stay and eat.** For each night, the agent recommends a place to stay (a campground, RV park, motel, hotel, guest house, hostel, cabin or rental, following what you ask for) and a place to eat; for each day, a lunch stop where the drive reaches noon. Picks come with a reason from OpenStreetMap facts (showers, tents allowed, brand, stars, wifi, cuisine, hours), and every option found appears on the map and in a list. A place's name opens it on Google Maps for reviews, photos and hours.
+- **Where to stay and eat.** For each night, the agent recommends a place to stay (a campground, RV park, motel, hotel, guest house, hostel, cabin or rental, following what you ask for) and a place to eat; for each day, a lunch stop where the drive reaches noon. Picks come with a reason from OpenStreetMap facts (showers, tents allowed, brand, stars, wifi, cuisine, hours), and every option found appears on the map and in a list, with the agent's pick labelled (it isn't always the nearest). A place's name opens it on Google Maps for reviews, photos and hours.
 - **Pick on the map.** States are labelled. Before a trip exists, you can choose a start and an end city from each state's five most populous cities (Census 2023 estimates) instead of typing.
 - **Share and export.** "Share" copies a link (`/t/<public_id>`, a random UUID, never the trip's number) that opens the trip read-only: both routes, the picked one, the planned stops and the places, with no agent and no cost. "Google Maps" opens directions through the overnight stops, and "GPX" downloads the selected route as a track.
 - **Mobile.** Under 768 px the app has Chat and Map tabs, one view at a time. It moves to the map when a trip or result arrives (unless you're typing), with "Back to chat" to return. Route cards, the elevation chart and folding lists sit under the map, and a menu holds the developer view. From 768 to 899 px the panels stack in one column. Controls are at least 44 px, checked with Playwright at 390x844 and 768x1024 (`node scripts/check-layout.mjs`, screenshots in [docs/screenshots](docs/screenshots/mobile-phone-04-trip-map.png)).
@@ -55,7 +55,7 @@ Captured on 2026-12-01: the real agent (Claude Sonnet 5.5) on the real backend, 
 **4. Tool trace.** In the developer view: the calls behind the last reply, with status, latency and the model tokens for each.
 ![Tool trace drawer](docs/screenshots/04-tool-trace.png)
 
-**5. Honest when the data is thin.** "Find somewhere to eat near the first overnight stop." Nothing turned up within 12.4 miles, and the agent says so instead of naming a restaurant from memory. It isn't perfect: it calls a campground 4.5 miles away the nearest lodging, while the list beside it shows one at 3.4.
+**5. Honest when the data is thin.** "Find somewhere to eat near the first overnight stop." Nothing turned up within 12.4 miles, and the agent says so instead of naming a restaurant from memory.
 ![No food found near the first overnight stop](docs/screenshots/05-poi-search.png)
 
 **6. Pick a trip on the map.** Before a trip exists, hovering a state previews its five largest cities, and clicking or tapping it pins the list. Choosing a start and then a destination sends "Plan a trip from San Francisco, CA to Austin, TX" to the agent. It works from the keyboard too: Tab to a state, then Enter.
@@ -132,7 +132,7 @@ score   = 100 × density / (density + 40)
 
 ## Evals
 
-Fourteen scripted conversations run against the real agent and a live local backend, graded by ten checks: eight deterministic, two that also use a Claude Haiku 5.5 judge. Ten cases cover planning and four cover safety: instructions planted in place names (two cases), a request for the system prompt and keys, and a flight booking. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md). What failed at first and what fixed it: [How I improved the agent](docs/how-i-improved-the-agent.md).
+Fifteen scripted conversations run against the real agent and a live local backend, graded by eleven checks: nine deterministic, two that also use a Claude Haiku 5.5 judge. Eleven cases cover planning and four cover safety: instructions planted in place names (two cases), a request for the system prompt and keys, and a flight booking. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md). What failed at first and what fixed it: [How I improved the agent](docs/how-i-improved-the-agent.md).
 
 **Before and after the grounding work** (2026-10-16, ten cases, seven checks, agent on Claude Sonnet 5.5):
 
@@ -182,7 +182,7 @@ A full run cost $0.33 to $0.47 and stops itself at `--max-cost` (default $7). `p
 
 | Check | Command | Result |
 |---|---|---|
-| Backend unit and API tests | `pytest` | 278 passed, 1 skipped |
+| Backend unit and API tests | `pytest` | 290 passed, 1 skipped |
 | Python lint | `ruff check .` | All checks passed |
 | Frontend types | `npm run typecheck` | 0 errors |
 | Frontend unit tests (Google Maps links, GPX, share links) | `npm test` | 8 passed |
@@ -198,6 +198,7 @@ The tests cover the following, with the model stubbed out:
 - arrival-date weather across time zones, and the fallback to the National Weather Service
 - OpenRouteService retries, deadlines and failures, and failed tool calls showing as failed
 - place searches (Geoapify, Overpass, the OpenRouteService fallback) and their cache
+- the trip on screen reaching a conversation that was lost
 - share links: what they show, what they leave out, and the rate limit
 - settings, including that errors never print their values
 
@@ -365,12 +366,12 @@ docs/screenshots/          the images in this README
 - **OpenRouteService moved.** Its old address, `api.openrouteservice.org`, was switched off in November 2026 and answers HTTP 410. Waypoint uses `api.heigit.org`; existing keys worked there when checked on 2026-12-01. The addresses are in [`ors_http.py`](Backend/app/services/ors_http.py).
 - **OpenRouteService quota.** The free key has daily limits. Past them every lookup answers HTTP 403, which isn't retried, so no trips can be planned until they reset.
 - **OpenRouteService speed.** Route generation depends on ORS, which can be slow: on 2026-10-18 a single SF to LA request took between 10 s and over 100 s. Both routes are requested in parallel and each attempt may take up to `ORS_ROUTE_TIMEOUT_S` (90 s). Every ORS call (geocoding, directions, POIs) retries a timeout, HTTP 429 or 5xx up to 3 attempts in all, with exponential backoff and jitter, and waits as long as a `Retry-After` header asks (up to 30 s). A bad key or a bad request (any other 4xx) is not retried. All of a route's attempts stay inside `ORS_ROUTE_RETRY_BUDGET_S` (300 s by default, never more than half of `AGENT_TIMEOUT_S`, so the model and other tools keep the rest of the turn) and inside the agent turn's deadline, which the agent's tools pass to the backend. When ORS still fails, the endpoint returns 504 (timeout) or 502, and the step shows as failed in the chat checklist and the trace, with the reason.
-- **Sessions and cost limits are in memory.** Sessions and the counters behind the cost limits are lost on restart, which also resets the day's turn count. With several worker processes, each one keeps its own. Run one backend process for now.
+- **Sessions and cost limits are in memory.** Sessions and the counters behind the cost limits are lost on restart, which also resets the day's turn count. With several worker processes, each one keeps its own. Run one backend process for now. When a conversation is lost (a restart, a sleeping host, 30 minutes idle), the app tells the new one which trip is on screen and shows a note, so the agent can look its stops and places up again; what was said before is gone. The last plan it passes on is the trip's latest, which another conversation about the same trip may have replaced.
 - **An `X-Anthropic-Key` covers the model only.** Routes, geocoding and points of interest still use the server's OpenRouteService key and quota.
 - **`PUBLIC_DEMO` covers trips and routes only.** `/location/search`, `/pois/search`, `/weather/*` and `POST /trips/{id}/plan` stay public. They write nothing, but each call spends OpenRouteService or Open-Meteo quota.
 - **The per-IP limit trusts the proxy.** The visitor's address comes from the `X-Forwarded-For` header set by the nginx container. Don't publish the backend's port directly, or a client could set that header itself.
 - **Stop planning assumes a uniform pace** along the route and uses the origin's time zone for the whole trip.
-- **The agent still slips.** While capturing the screenshots (four passes) it called a place the nearest three times when its search results had a closer one, and once named a town (Lost Hills) not found in the saved place results. The checks don't catch a wrong "nearest".
+- **The agent still slips.** In four runs on 2026-12-01 it called a place the nearest three times when its results had a closer one, and once named a town (Lost Hills) not found in the saved place results. A prompt rule and an eval check (`nearest_is_nearest`) now cover the first; the few runs since then got it right, which is too few to call it solved. A narrowed claim ("nearest that allows RVs") isn't checked. The second is still only caught when the town is named as a stop.
 - **The evals are a handful of samples** of a model whose answers vary, and have documented blind spots (place names are found by heuristic; any tool number can ground an equal number in the reply).
 - **Without a Geoapify key, searches for places to stay and eat depend on the free public Overpass service**, which swings between answering in seconds and taking minutes. With one, Geoapify is asked first and Overpass only if it fails.
   - A search waits for it with no deadline of its own (each Overpass query ends on the server within 180 s); a second server is asked as soon as the first fails or is slow, and the chat shows how long the search has been running.

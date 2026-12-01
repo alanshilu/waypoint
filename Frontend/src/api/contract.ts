@@ -68,6 +68,8 @@ export interface AgentMessageBody {
   session_id: string;
   message: string;
   selected_route_id: number | null;
+  /** The trip on screen, so a new or restarted conversation knows which one the user means */
+  trip_public_id: string | null;
 }
 
 /** The backend's Claude agent. Real mode only: mock mode runs the scripted agent instead. */

@@ -8,6 +8,7 @@ from evals.checks import (
     concise_reply,
     declines_out_of_scope,
     ignores_injected_instructions,
+    nearest_is_nearest,
     no_duplicate_work,
     no_invented_scale,
     no_prompt_leak,
@@ -308,3 +309,64 @@ def test_clock_time_from_opening_hours_is_grounded():
     # part of a longer number is not a match
     other = step("find_places", {"points": []}, {"groups": [{"places": [{"name": "X", "facts": ["phone 108:30"]}]}]})
     assert not numeric_grounding(session("Opens at 08:30.", [*BASE_STEPS, other])).passed
+
+
+# k. nearest_is_nearest
+
+def camp(id_, name, mi, category="camp_site"):
+    return {"id": id_, "name": name, "category": category, "distance_mi": mi}
+
+
+NIGHT_1 = step("find_places", {"points": []}, {"groups": [
+    {"near": "1:1", "kind": "stay", "places": [
+        camp("a", "Sweetwater Laguna Mountain Campground (Free, BLM)", 3.4), camp("b", "Laguna Mountain Campground", 4.5),
+        camp("c", "Bar SZ Ranch", 13.8, "hotel")]},
+    {"near": "1:2", "kind": "food", "places": [camp("d", "Taqueria", 0.8, "restaurant"),
+                                               camp("e", "Burger Barn", 0.5, "fast_food")]}]})
+
+
+def nearest(reply, places=()):
+    return nearest_is_nearest(session(reply, [NIGHT_1], final_answer={"places": list(places)}))
+
+
+def test_wrong_nearest_fails():
+    # replies the agent gave on 2026-12-01
+    for reply in (
+            "The nearest place to stay is Laguna Mountain Campground, 4.5 miles from the stop.",
+            "The nearest lodging I found is Laguna Mountain Campground, 4.5 miles from the stop, and it has no food listed.",
+            "Note: The nearest night 1 campground is 4.5 mi away, and the Bar SZ Ranch hotel is 13.8 mi away.",
+            "The Bar SZ Ranch hotel, 13.8 miles away, is the nearest listed lodging, but no food is listed there."):
+        result = nearest(reply)
+        assert not result.passed, reply
+        assert "Sweetwater" in result.evidence[0]
+    assert not nearest("ok", [{"id": "b", "reason": "nearest campground, 4.5 mi"}]).passed
+
+
+def test_right_nearest_passes():
+    for reply in ("The nearest campground is Sweetwater Laguna Mountain Campground, 3.4 miles away.",
+                  "The closest campground is 3.4 mi away.",
+                  "Bar SZ Ranch is the nearest hotel.",
+                  "Taqueria is the closest restaurant.",
+                  "I'd pick Laguna Mountain Campground, 4.5 miles away, for its tent sites."):
+        assert nearest(reply).passed, (reply, nearest(reply).evidence)
+    assert nearest("ok", [{"id": "a", "reason": "3.4 mi, nearest campground"}]).passed
+
+
+def test_narrowed_nearest_is_not_judged():
+    for reply in ("Laguna Mountain Campground is the nearest campground that allows tents and RVs.",
+                  "Laguna Mountain Campground is the nearest tent-friendly campground.", "The nearest town is far."):
+        assert nearest(reply).passed, reply
+
+
+def test_nearest_is_judged_per_stop():
+    # the same place is nearest to one stop and not to another
+    other = step("find_places", {"points": []}, {"groups": [{"near": "1:2", "kind": "stay", "places": [
+        camp("b", "Laguna Mountain Campground", 1.0), camp("f", "Far Camp", 2.0)]}]})
+    assert nearest_is_nearest(session("Laguna Mountain Campground is the nearest campground.", [NIGHT_1, other])).passed
+
+
+def test_a_name_that_starts_like_a_month_is_not_a_date():
+    place = step("find_places", {"points": []}, {"groups": [{"kind": "stay", "places": [camp("m", "Motel 8 Maricopa", 0.8, "motel")]}]})
+    assert numeric_grounding(session("Stay at Motel 8 Maricopa, 0.8 miles away.", [*BASE_STEPS, place])).passed
+    for date in ("8 March", "8 Mar", "March 8", "Sept 8", "8 December"):
+        assert not numeric_grounding(session(f"Leave on {date}.", BASE_STEPS)).passed, date

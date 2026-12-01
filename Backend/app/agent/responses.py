@@ -8,11 +8,15 @@ from app.agent.orchestrator import AgentTurn
 from app.agent.sessions import Session
 
 
-def user_text(message: str, selected_route_id: int | None) -> str:
-    """The message as the model sees it, with the route the user picked on the map since the last one."""
-    if selected_route_id is None:
-        return message
-    return f"[App context: the user has selected route {selected_route_id} on the map.]\n{message}"
+def user_text(message: str, selected_route_id: int | None, trip_context: str | None = None) -> str:
+    """
+    The message as the model sees it, with the trip on screen when the conversation has no history (see
+    trip_context.py) and the route the user picked on the map since the last message.
+    """
+    notes = [trip_context] if trip_context else []
+    if selected_route_id is not None:
+        notes.append(f"the user has selected route {selected_route_id} on the map.")
+    return "".join(f"[App context: {note}]\n" for note in notes) + message
 
 
 def _last_result(steps, tool: str):

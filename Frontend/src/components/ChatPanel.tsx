@@ -203,7 +203,10 @@ export default function ChatPanel({ collapsed, onToggleCollapsed, onOpenGuide }:
                   )}
                 </div>
               ) : (
-                <p className="msg-text">{message.text}</p>
+                <>
+                  {message.note && <p className="msg-note">{message.note}</p>}
+                  <p className="msg-text">{message.text}</p>
+                </>
               )}
             </div>
           ),

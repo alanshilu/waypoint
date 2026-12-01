@@ -151,7 +151,15 @@ function reducer(state: State, action: Action): State {
         busy: false,
         messages: state.messages.map((m) =>
           m.id === action.messageId
-            ? { ...m, text: result.reply, chips: result.chips, pending: false, failed: result.failed }
+            ? {
+                ...m,
+                text: result.reply,
+                chips: result.chips,
+                pending: false,
+                failed: result.failed,
+                // only worth saying when there are earlier messages on screen that the agent no longer knows
+                note: result.restarted && state.messages.length > 2 ? restartedNote(state.trip !== null) : undefined,
+              }
             : m,
         ),
         lastTurn: state.lastTurn && { ...state.lastTurn, source: result.source, running: false },
@@ -192,6 +200,10 @@ function failureText(error: unknown): string {
   }
   return error instanceof Error ? error.message : String(error);
 }
+
+/** Why the agent may not remember what's above. */
+const restartedNote = (hasTrip: boolean) =>
+  `The conversation had expired, so the agent started a new one${hasTrip ? " with the trip on the map" : ""}. It may not remember earlier details.`;
 
 const TRIP_KEY = "waypoint.trip_id";
 

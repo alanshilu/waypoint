@@ -27,7 +27,7 @@ from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 REPORTS = HERE / "reports"
-LETTERS = "abcdefghij"
+LETTERS = "abcdefghijk"
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "requests")
 
 # USD per million tokens: input, output, cache write, cache read. Estimates for
