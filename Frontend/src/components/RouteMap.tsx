@@ -256,7 +256,7 @@ export default function RouteMap() {
           {highways && (
             <ShieldLayer shields={shields} route66At={route66At} hovered={hoveredHighway} setHovered={setHoveredHighway} interactive={!picking} />
           )}
-          {trip && <EndpointMarkers places={[trip.origin, trip.destination]} projection={projection} />}
+          {trip && <EndpointMarkers places={[trip.origin, trip.destination]} projection={projection} width={width} height={height} />}
           {hoverMile !== null && <RouteHoverCar routes={ordered} carRouteId={carRouteId} projection={projection} mile={hoverMile} />}
           <PlaceMarkers places={placeMarkers} projection={projection} hovered={hoveredPlace} onHover={setHoveredPlace} />
           {stops && (

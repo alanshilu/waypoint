@@ -29,6 +29,8 @@ const graticule = geoGraticule()
 
 // The backend searches a 2 km box, so keep at least this much around the stops (degrees).
 const STOPS_PADDING = 0.01;
+// Room (px) for a city's name, drawn above its dot, under the route cards
+const LABEL_CLEARANCE = 26;
 
 interface FitInput {
   width: number;
@@ -85,7 +87,7 @@ export function useFittedProjection({ width, height, view, routeLines, stopPoint
     if (!hasRoutes) return fit(24, side);
     // The comparison cards overlay the top right corner. Keep the map clear of
     // them either by fitting below or beside them, whichever draws it larger.
-    const below = fit(CARDS_HEIGHT, side);
+    const below = fit(CARDS_HEIGHT + LABEL_CLEARANCE, side);
     const beside = fit(HEADER_HEIGHT, CARDS_WIDTH);
     return below.scale() >= beside.scale() ? below : beside;
   }, [width, height, view, routeLines, stopPoints, hasRoutes, leftPanelWidth, stacked !== null && stacked !== undefined, headerHeight]);

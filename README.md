@@ -4,7 +4,7 @@
 
 AI road-trip planner: a Claude tool-calling agent plans routes, overnight stops and weather on a FastAPI + PostGIS backend. React frontend for desktop and phones. Agent evals: 1 of 10 cases passed before the grounding work, 10 of 10 after; with four safety cases added, [13 to 14 of 14](#evals).
 
-Ask for a drive ("San Francisco to Los Angeles, I'll take the scenic route and leave tomorrow at 8am") and the agent geocodes both ends, generates a fastest and a scenic route, splits the drive into days, checks the weather at each stop **on the day you'll be there**, and finds places to stop. Every number it tells you comes from a tool result, and the app shows each tool call as it runs.
+Ask for a drive ("San Francisco to Los Angeles, I'll take the scenic route and leave tomorrow at 8am") and the agent geocodes both ends, generates a fastest and a scenic route, splits the drive into days, checks the weather at each stop **on the day you'll be there**, and finds places to stop. The agent is held to its tool results for every number and place it names, and the app shows each tool call as it runs.
 
 ![Fastest and scenic routes from San Francisco to Los Angeles, compared side by side with their elevation profiles](docs/screenshots/02-routes-compared.png)
 
@@ -41,31 +41,27 @@ Ask for a drive ("San Francisco to Los Angeles, I'll take the scenic route and l
 
 ## Screenshots
 
-One live conversation, captured on 2026-10-18: the real agent (Claude Sonnet 5.5) on the real backend, with routes from OpenRouteService and forecasts from Open-Meteo. They predate some of the current interface: the scenic route was then labelled "Backroads", and the "Live API" badge and "Use your key" button have been removed.
+Captured on 2026-12-01: the real agent (Claude Sonnet 5.5) on the real backend, with routes from OpenRouteService and forecasts from Open-Meteo. Images 1 to 5 are one conversation; 7 is a second one. The agent's answers vary from run to run.
 
-**1. The agent at work.** Each tool call appears as it starts and gets a tick and its latency when it finishes.
-![The agent geocoding both ends and saving the trip](docs/screenshots/01-agent-working.png)
+**1. The agent at work.** Each step appears as it starts and gets a tick when it finishes.
+![The agent after looking up both cities](docs/screenshots/01-agent-working.png)
 
-**2. Routes compared.** "San Francisco to Los Angeles": the fastest route is 383 mi in 6h 30m; the scenic route adds 7h 31m and twice the climbing, for a scenic score of 52.6 against 38.3. Hovering the elevation profile moves a marker along both routes on the map.
+**2. Routes compared.** "San Francisco to Los Angeles": the fastest route is 382 mi in 6h 24m; the scenic route adds 8h 27m and twice the climbing, for a scenic score of 53.2 against 38.2. Hovering the elevation profile moves a marker along both routes on the map.
 ![Fastest and scenic routes with elevation profiles](docs/screenshots/02-routes-compared.png)
 
-**3. Overnight stops with arrival-day weather.** "I'll take the backroads and leave tomorrow at 8am, max 5 hours of driving a day." The agent selects the scenic route and splits it into three days. Each night's forecast is for the date you get there, and it warns about an 80% chance of rain on arrival in Los Angeles.
+**3. Overnight stops with arrival-day weather.** "Select the scenic route. We leave tomorrow at 8am, max 5 hours of driving a day. Where do I stop overnight, and what's the weather there?" The agent selects the scenic route and splits it into three days. Each forecast is for the date you get there: a 71% chance of rain in Maricopa on night 2.
 ![Three-day scenic plan with overnight stops](docs/screenshots/03-overnight-stops.png)
 
-**4. Tool trace.** The calls behind the last reply, with status, latency and the model tokens for each.
+**4. Tool trace.** In the developer view: the calls behind the last reply, with status, latency and the model tokens for each.
 ![Tool trace drawer](docs/screenshots/04-tool-trace.png)
 
-**5. Honest when the data is thin.** "Find somewhere to eat near the first overnight stop." The point-of-interest search found only two campsites, and the agent says so instead of naming a restaurant from memory.
-![Point-of-interest search near the first overnight stop](docs/screenshots/05-poi-search.png)
+**5. Honest when the data is thin.** "Find somewhere to eat near the first overnight stop." Nothing turned up within 12.4 miles, and the agent says so instead of naming a restaurant from memory. It isn't perfect: it calls a campground 4.5 miles away the nearest lodging, while the list beside it shows one at 3.4.
+![No food found near the first overnight stop](docs/screenshots/05-poi-search.png)
 
 **6. Pick a trip on the map.** Before a trip exists, hovering a state previews its five largest cities, and clicking or tapping it pins the list. Choosing a start and then a destination sends "Plan a trip from San Francisco, CA to Austin, TX" to the agent. It works from the keyboard too: Tab to a state, then Enter.
 ![Choosing a destination city in Texas after picking San Francisco](docs/screenshots/06-city-picker.png)
 
-**7. Where to camp and eat.** "San Francisco to Los Angeles on the backroads, leave tomorrow at 8am, max 5 hours of driving a day. Where can we camp and eat?" The agent plans three days and picks:
-- a campsite for each night, e.g. Primitive Camp, 1.0 mi from the night 1 stop, tents allowed and free
-- dinner and lunch stops, widening the food search to about 12 miles where the scenic route runs far from any town
-
-Where nothing turned up, it says to bring dinner instead of inventing a restaurant. Tents are campsites, circles are food, and the agent's picks are filled and named.
+**7. Where to camp and eat.** "San Francisco to Los Angeles on the scenic route, leave tomorrow at 8am, max 5 hours of driving a day. Where can we camp and eat?" The agent plans three days and picks a campground for each night and places to eat where there are any. Where nothing turned up, it says so instead of inventing a restaurant. Tents are campsites, circles are food, and the agent's picks are filled and named.
 ![Campsites and places to eat along a three-day scenic trip](docs/screenshots/07-camp-and-eat.png)
 
 **8. On a phone.** Mock mode at 390x844: the chat tab, the map after a trip loads, and the route cards under it.
@@ -374,6 +370,7 @@ docs/screenshots/          the images in this README
 - **`PUBLIC_DEMO` covers trips and routes only.** `/location/search`, `/pois/search`, `/weather/*` and `POST /trips/{id}/plan` stay public. They write nothing, but each call spends OpenRouteService or Open-Meteo quota.
 - **The per-IP limit trusts the proxy.** The visitor's address comes from the `X-Forwarded-For` header set by the nginx container. Don't publish the backend's port directly, or a client could set that header itself.
 - **Stop planning assumes a uniform pace** along the route and uses the origin's time zone for the whole trip.
+- **The agent still slips.** While capturing the screenshots (four passes) it called a place the nearest three times when its search results had a closer one, and once named a town (Lost Hills) not found in the saved place results. The checks don't catch a wrong "nearest".
 - **The evals are a handful of samples** of a model whose answers vary, and have documented blind spots (place names are found by heuristic; any tool number can ground an equal number in the reply).
 - **Without a Geoapify key, searches for places to stay and eat depend on the free public Overpass service**, which swings between answering in seconds and taking minutes. With one, Geoapify is asked first and Overpass only if it fails.
   - A search waits for it with no deadline of its own (each Overpass query ends on the server within 180 s); a second server is asked as soon as the first fails or is slow, and the chat shows how long the search has been running.

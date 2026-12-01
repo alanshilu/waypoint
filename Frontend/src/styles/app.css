@@ -1116,7 +1116,8 @@ button:disabled {
   left: var(--gap);
   bottom: var(--gap);
   width: 300px;
-  max-height: 62%;
+  /* never over the map header's buttons */
+  max-height: min(62%, calc(100% - var(--map-header-clear)));
   display: flex;
   flex-direction: column;
   border: 1px solid var(--hairline);
@@ -1700,7 +1701,8 @@ button:disabled {
   left: var(--gap);
   bottom: var(--gap);
   width: 300px;
-  max-height: 58%;
+  /* never over the map header's buttons */
+  max-height: min(58%, calc(100% - var(--map-header-clear)));
   display: flex;
   flex-direction: column;
   border: 1px solid var(--hairline);
@@ -1848,7 +1850,8 @@ button:disabled {
   left: var(--gap);
   bottom: var(--gap);
   width: 262px;
-  max-height: 45%;
+  /* never over the map header's buttons */
+  max-height: min(45%, calc(100% - var(--map-header-clear)));
   display: flex;
   flex-direction: column;
   border: 1px solid var(--hairline);

@@ -12,6 +12,15 @@ export const STOPS_LIST_WIDTH = 290;
 /** Width kept clear on the left for the places or directions list (300 px wide, plus its margin) */
 export const PLACES_LIST_WIDTH = 330;
 
+/** The zoom buttons in the bottom right, margins included, at their larger touch size */
+const ZOOM_CONTROLS_WIDTH = 60;
+const ZOOM_CONTROLS_HEIGHT = 150;
+
+/** Whether a box on the map (px) runs under the zoom buttons. */
+export function overlapsZoomControls(x0: number, y0: number, x1: number, y1: number, width: number, height: number): boolean {
+  return x1 > width - ZOOM_CONTROLS_WIDTH && x0 < width && y1 > height - ZOOM_CONTROLS_HEIGHT && y0 < height;
+}
+
 /** [x0, y0, x1, y1] in map pixels */
 export type Rect = [number, number, number, number];
 

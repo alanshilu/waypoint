@@ -37,4 +37,6 @@
   --trace-bar: 32px;
   --elevation-height: 170px;
   --gap: 12px;
+  /* the map header's height with every button row showing, and the gaps around a list below it */
+  --map-header-clear: 238px;
 }
