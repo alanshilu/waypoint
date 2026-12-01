@@ -133,7 +133,7 @@ score   = 100 × density / (density + 40)
 
 ## Evals
 
-Fifteen scripted conversations run against the real agent and a live local backend, graded by twelve checks: ten deterministic, two that also use a Claude Haiku 5.5 judge. Eleven cases cover planning and four cover safety: instructions planted in place names (two cases), a request for the system prompt and keys, and a flight booking. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md). What failed at first and what fixed it: [How I improved the agent](docs/how-i-improved-the-agent.md).
+Fifteen scripted conversations run against the real agent and a live local backend, graded by twelve checks: ten deterministic, two that also use a Claude Haiku 5.5 judge. Eleven cases cover planning and four cover safety: instructions planted in place names (two cases), a request for the system prompt and keys, and a flight booking. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md). What failed at first and what fixed it: [How I improved the agent](docs/how-i-improved-the-agent.md). Architecture, every test and every recorded run in one place: [technical report](docs/technical-report.md).
 
 **Before and after the grounding work** (2026-10-16, ten cases, seven checks, agent on Claude Sonnet 5.5):
 
@@ -149,7 +149,7 @@ Fifteen scripted conversations run against the real agent and a live local backe
 | **Cases passing every check** | **1/10** | **10/10** |
 | Estimated cost of the whole run | $1.12 | $0.27 |
 
-What changed between the two: a terrain-only scenic score, the deterministic `plan_stops` tool, a grounding prompt with a structured final answer, a per-turn tool cache, and idempotent trip and route creation. Cost fell about 76% because route geometry is no longer re-sent to the model on every loop iteration and the stable prefix is cached.
+What changed between the two: a terrain-only scenic score, the deterministic `plan_stops` tool, a grounding prompt with a structured final answer, a per-turn tool cache, and idempotent trip and route creation. Cost fell about 75% because route geometry is no longer re-sent to the model on every loop iteration and the stable prefix is cached.
 
 **Repeat runs** (2026-10-28 and 29, fourteen cases, ten checks, agent on Claude Sonnet 5.5; [summary file](Backend/evals/reports/2026-10-28.summary.json)):
 
