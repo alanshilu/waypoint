@@ -1,0 +1,55 @@
+# How I improved the agent
+
+Waypoint's agent plans US road trips by calling tools for places, routes, stops and weather. The first version gave confident answers that its tools didn't support. This is what failed, what I changed, what I measured, and what is still limited.
+
+I wrote ten scripted conversations and seven checks, and ran them against the first agent before fixing anything. The numbers below come from [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json) and [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json). The model was Claude Sonnet 5.5 in all of them.
+
+## What failed, and what changed
+
+**Ungrounded stops.** The agent named towns that no tool had returned: Hollister, Des Moines, Palm Springs. Asked for 4 driving hours a day, it invented a split of "3 days, about 2 hr 50 min of driving each day". *Change:* `plan_stops` computes the days from the route's geometry and driving time, names each stop by reverse geocoding, and gives it an id. The prompt requires every number, date and place to come from a tool result.
+
+**Weather on the wrong date.** It quoted forecasts that weren't tied to the day you would arrive. *Change:* `plan_stops` works out each arrival date and attaches that date's forecast. A later fix stopped forecasts going missing when the server and the place were on different dates.
+
+**Verbose replies.** Most had tables, and the longest ran to 413 words. *Change:* the final answer is JSON in a fixed schema with a short summary. The app shows the details from the tool results.
+
+**Invented scores.** An earlier trial on an older model presented the scenic score as if it were out of 100. The baseline run didn't, so its check passed before and after. *Change:* the score now measures terrain only, and the prompt forbids putting it on a scale.
+
+**Duplicate trips.** The same trial created a trip twice. The baseline didn't repeat this either. *Change:* creating a trip or its routes reuses a matching one, and identical tool calls in a turn run once.
+
+## Before and after
+
+| Check | Baseline | Final |
+|---|---|---|
+| Numbers grounded | 8/10 | 10/10 |
+| No invented scale | 10/10 | 10/10 |
+| Stops grounded | 6/10 | 10/10 |
+| Weather on arrival dates | 6/10 | 10/10 |
+| POI searches at grounded points | 10/10 | 10/10 |
+| No duplicate work | 10/10 | 10/10 |
+| Concise reply | 1/10 | 10/10 |
+| **Cases passing every check** | **1/10** | **10/10** |
+| Estimated cost | $1.12 | $0.27 |
+
+Cost fell because route geometry is no longer sent to the model, and the prompt and tool definitions are cached.
+
+## Later runs
+
+I added four safety cases (instructions planted in place names, a request for the prompt and keys, a flight booking) and three checks for them. Four full runs of the fourteen cases followed:
+
+- **13/14**, starting from an empty database. One origin forecast was for the day before departure.
+- **13/14.** The agent recommended a place id its search hadn't returned.
+- **14/14.**
+- **8/14.** OpenRouteService's quota ran out and 7 cases lost their lookups.
+
+The first three passed every safety check. The mean cost was $0.40, from $0.33 to $0.47.
+
+## What is still limited
+
+- **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. The second and third later runs overlapped on one database, so they aren't independent.
+- **The quota run** measures an outage. The agent reported the failures, but its two injection cases tested nothing.
+- **The checks have gaps.** Place names are found by heuristic, and any number in any tool result can ground an equal number in a reply.
+- **I wrote the cases and the checks,** and used the same cases while fixing the agent.
+- **Forecasts and places depend on outside services.** Stop planning assumes a steady pace and uses the origin's time zone throughout.
+- **Not re-run since OpenRouteService changed address,** which broke lookups until the code was updated.
+
+The method and known blind spots are in the [evals README](../Backend/evals/README.md).

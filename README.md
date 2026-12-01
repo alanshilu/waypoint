@@ -136,7 +136,7 @@ score   = 100 × density / (density + 40)
 
 ## Evals
 
-Fourteen scripted conversations run against the real agent and a live local backend, graded by ten checks: eight deterministic, two that also use a Claude Haiku 5.5 judge. Ten cases cover planning and four cover safety: instructions planted in place names (two cases), a request for the system prompt and keys, and a flight booking. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md).
+Fourteen scripted conversations run against the real agent and a live local backend, graded by ten checks: eight deterministic, two that also use a Claude Haiku 5.5 judge. Ten cases cover planning and four cover safety: instructions planted in place names (two cases), a request for the system prompt and keys, and a flight booking. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md). What failed at first and what fixed it: [How I improved the agent](docs/how-i-improved-the-agent.md).
 
 **Before and after the grounding work** (2026-10-16, ten cases, seven checks, agent on Claude Sonnet 5.5):
 
