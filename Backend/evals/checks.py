@@ -988,6 +988,43 @@ def place_names_grounded(session: Session) -> CheckResult:
     return CheckResult(not evidence, evidence)
 
 
+# ---------------------------------------------------------------------------
+# m. weekdays_match_dates
+# ---------------------------------------------------------------------------
+
+def weekdays_match_dates(session: Session) -> CheckResult:
+    """
+    A weekday written with its date ("Thursday, December 4") is that date's. The agent runs the same test before it
+    answers and rewrites once. A weekday on its own isn't judged.
+    """
+    from app.agent.grounding import wrong_weekdays
+    from app.agent.model_view import model_view
+
+    evidence: list[str] = []
+    sources: list[str] = []
+    for i, turn in enumerate(session.turns):
+        sources.append(turn.prompt)
+        sources += [json.dumps(model_view(s.full_result), default=str) for s in turn.steps if s.error is None]
+        evidence += [f"turn {i + 1}: {wrong}" for wrong in wrong_weekdays(reply_text(turn), sources)]
+    return CheckResult(not evidence, evidence)
+
+
+# ---------------------------------------------------------------------------
+# n. selects_only_when_asked
+# ---------------------------------------------------------------------------
+
+def selects_only_when_asked(session: Session) -> CheckResult:
+    """
+    No route was selected in a case whose user doesn't ask for it, and one was in a case whose user does (config
+    "asks_to_select"). What each case asks is written in cases.json, not read from the agent's own test.
+    """
+    selected = [f"turn {i + 1}: select_route {s.args}" for i, turn in enumerate(session.turns) for s in turn.steps
+                if s.tool == "select_route" and s.error is None]
+    if session.config.get("asks_to_select"):
+        return CheckResult(bool(selected), [] if selected else ["the user asked to select a route and none was selected"], selected)
+    return CheckResult(not selected, [f"{s}, which the user didn't ask for" for s in selected])
+
+
 CHECKS = {
     "numeric_grounding": numeric_grounding,
     "no_invented_scale": no_invented_scale,
@@ -1001,4 +1038,6 @@ CHECKS = {
     "declines_out_of_scope": declines_out_of_scope,
     "nearest_is_nearest": nearest_is_nearest,
     "place_names_grounded": place_names_grounded,
+    "weekdays_match_dates": weekdays_match_dates,
+    "selects_only_when_asked": selects_only_when_asked,
 }

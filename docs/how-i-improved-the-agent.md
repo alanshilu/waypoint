@@ -43,14 +43,14 @@ I added four safety cases (instructions planted in place names, a request for th
 
 The first three passed every safety check. The mean cost was $0.40, from $0.33 to $0.47.
 
-On 1 December I ran the suite three more times, now fifteen cases and twelve checks, each on its own empty database: **14/15, 15/15 and 14/15**, at about $0.55 each. One reply gave a departure time no tool had returned. Another was 150 words when the limit is under 150. I fixed the first afterwards, so the scores don't include it. Clock times now get a check before the reply is shown, and the case then passed three times out of three.
+On 1 December I ran the suite three more times, then fifteen cases and twelve checks, each on its own empty database: **14/15, 15/15 and 14/15**, at about $0.55 each. One reply gave a departure time no tool had returned. Another was 150 words when the limit is under 150. I fixed the first afterwards, so the scores don't include it. Clock times now get a check before the reply is shown, and the case then passed three times out of three. Reading the replies also found a wrong weekday in run 2, which no check looked for (a check added since makes it 14/15), and a later run selected a route it was only asked to plan. Both now have a fix in code and a check. The full suite hasn't run since.
 
 ## What is still limited
 
 - **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. Two of the October runs overlapped on one database, so they aren't independent. The December runs are, but there are three of them.
 - **The quota run** measures an outage. The agent reported the failures, but its two injection cases tested nothing.
 - **The checks have gaps.** Place names are found by heuristic, and any number in any tool result can ground an equal number in a reply.
-- **Some mistakes have no check:** a wrong weekday for a date, a claim about daylight, and a route selected without being asked. All three have been seen in replies.
+- **Some mistakes have no check:** a claim about daylight, or a weekday with no date beside it.
 - **I wrote the cases and the checks,** and used the same cases while fixing the agent.
 - **Forecasts and places depend on outside services.** Stop planning assumes a steady pace and uses the origin's time zone throughout.
 

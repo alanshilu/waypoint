@@ -1,10 +1,11 @@
 """
-Finds place names and clock times in an answer that nothing the model was given mentions: no tool result, no user
-message. The prompt forbids them, but a model that knows the map can still write "lunch near Lost Hills" when the
+Finds place names and clock times in an answer that nothing the model was given mentions (no tool result, no user
+message), and weekdays that don't match the date beside them. The prompt forbids them, but a model that knows the map can still write "lunch near Lost Hills" when the
 tools only said "Kern County", or "leaving by 9:00" when the plan starts at 8:00. The agent sends such an answer back
-once (orchestrator.py), and the evals check for both.
+once (orchestrator.py), and the evals check for all three.
 
 Clock times must match to the minute. A time in words ("early afternoon") or a bare hour ("by 9") is not read.
+A weekday is checked only when its date is written with it ("Thursday, December 4"), not on its own ("on Thursday").
 
 Place names are a heuristic: it reads capitalised names after a word of place ("near", "in", "at", "through"...). It can't see a
 place named another way ("Lost Hills is a good stop"), and a name is grounded if it appears anywhere in the sources.
@@ -15,6 +16,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
+from datetime import date
 
 # After one of these, a capitalised phrase is taken as a place
 CUE = (r"(?:near|nearby|in|at|around|through|past|outside|toward|towards|beyond|via|reach|reaches|reaching|into|"
@@ -113,3 +115,50 @@ def ungrounded_times(text: str, sources: Iterable[str]) -> list[str]:
     if re.search(r"\bmidnight\b", given, re.I):
         known |= {(0, 0), (24, 0)}
     return list(dict.fromkeys(shown for shown, time in _clock_times(text) if time not in known))
+
+
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_DAY = r"(?P<day>Mon|Tue(?:s)?|Wed(?:nes)?|Thu(?:r|rs)?|Fri|Sat(?:ur)?|Sun)(?:day)?"
+_MONTH = (r"(?:January|February|March|April|May|June|July|August|September|October|November|December"
+          r"|(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b\.?)")
+_DATE = (rf"(?:(?P<y>\d{{4}})-(?P<m>\d{{2}})-(?P<d>\d{{2}})|(?P<m1>{_MONTH})\s+(?P<d1>\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(?P<y1>\d{{4}}))?"
+         rf"|(?P<d2>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<m2>{_MONTH})(?:,?\s+(?P<y2>\d{{4}}))?"
+         r"|(?P<m3>\d{1,2})/(?P<d3>\d{1,2}))(?!\d)")
+# "Thursday, December 4", "Thu 12/4", "Thursday (2026-12-04)", "Thursday the 4th of December"; "December 4 (Thursday)"
+WEEKDAY_FIRST = re.compile(rf"\b{_DAY},?\s+(?:the\s+)?\(?{_DATE}")
+DATE_FIRST = re.compile(rf"\b{_DATE}\s*(?:\(|,?\s+an?\s+){_DAY}\b")
+
+
+def _date_parts(m: re.Match) -> tuple[int | None, int, int]:
+    """(year or None, month, day) of a matched date."""
+    g = m.groupdict()
+    month = g["m"] or g["m3"] or MONTHS.index((g["m1"] or g["m2"])[:3].lower()) + 1
+    year = g["y"] or g["y1"] or g["y2"]
+    return int(year) if year else None, int(month), int(g["d"] or g["d1"] or g["d2"] or g["d3"])
+
+
+def wrong_weekdays(text: str, sources: Iterable[str], today: date | None = None) -> list[str]:
+    """
+    What is wrong with each date written with another day's weekday, e.g. "Thursday, December 4 is a Friday". A date
+    without a year takes the year the sources give it, or else the one nearest to today.
+    """
+    today = today or date.today()
+    years: dict[tuple[int, int], set[int]] = {}
+    for y, mo, d in re.findall(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)", " ".join(sources)):
+        years.setdefault((int(mo), int(d)), set()).add(int(y))
+    out: list[str] = []
+    for m in (*WEEKDAY_FIRST.finditer(text), *DATE_FIRST.finditer(text)):
+        year, month, day = _date_parts(m)
+        dates = []
+        for y in [year] if year else years.get((month, day)) or range(today.year - 1, today.year + 2):
+            try:
+                dates.append(date(y, month, day))
+            except ValueError:
+                continue  # 29 February, or not a date
+        if not year and (month, day) not in years:
+            dates = sorted(dates, key=lambda d: abs(d - today))[:1]
+        right = [WEEKDAYS[d.weekday()] for d in dates]
+        if right and not any(name.startswith(m.group("day")[:3]) for name in right):
+            out.append(f"{m.group(0).strip('(').strip()} is a {right[0]}")
+    return list(dict.fromkeys(out))

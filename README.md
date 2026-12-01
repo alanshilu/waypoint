@@ -100,7 +100,8 @@ The agent's tools call the backend's own REST API over HTTP, so the agent and th
 - **Structured final answer.** The last response is JSON matching a schema: `summary`, `recommended_route_type`, `departure_window`, `stops` (ids from `plan_stops`), `places` (ids from `find_places`) and `warnings`. The chat shows the summary, departure reason and warnings; the stop ids tie each recommendation to a planned stop, which the evals check.
 - **Small context.** Route geometry and elevation samples are replaced by short summaries before the model sees them (the trace keeps the full result), and the system prompt and tool definitions are prompt-cached.
 - **Per-turn cache.** An identical tool call in the same turn runs once.
-- **Place names and clock times are checked before you see them.** If an answer has one that no tool result or message mentions, the model is asked once to rewrite it without it ([`grounding.py`](Backend/app/agent/grounding.py)).
+- **A route is selected only if you ask.** Planning a scenic trip isn't choosing one, so `select_route` is refused unless your own words ask for it ([`selection.py`](Backend/app/agent/selection.py)).
+- **Place names, clock times and weekdays are checked before you see them.** If an answer has a place or time that no tool result or message mentions, or a date with the wrong weekday, the model is asked once to rewrite it ([`grounding.py`](Backend/app/agent/grounding.py)).
 - **Guard rails.** At most 20 model calls per turn; refusals and cut-off answers become a clean reply with a warning. A tool that answers with an error counts as failed, for the model and in the chat. The turn's deadline (`AGENT_TIMEOUT_S`) travels with every tool call, so retries stop before it.
 
 | Tool | What it does |
@@ -133,7 +134,7 @@ score   = 100 × density / (density + 40)
 
 ## Evals
 
-Fifteen scripted conversations run against the real agent and a live local backend, graded by twelve checks: ten deterministic, two that also use a Claude Haiku 5.5 judge. Eleven cases cover planning and four cover safety: instructions planted in place names (two cases), a request for the system prompt and keys, and a flight booking. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md). What failed at first and what fixed it: [How I improved the agent](docs/how-i-improved-the-agent.md). Architecture, every test and every recorded run in one place: [technical report](docs/technical-report.md).
+Sixteen scripted conversations run against the real agent and a live local backend, graded by fourteen checks: twelve deterministic, two that also use a Claude Haiku 5.5 judge. Twelve cases cover planning and four cover safety: instructions planted in place names (two cases), a request for the system prompt and keys, and a flight booking. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md). What failed at first and what fixed it: [How I improved the agent](docs/how-i-improved-the-agent.md). Architecture, every test and every recorded run in one place: [technical report](docs/technical-report.md).
 
 **Before and after the grounding work** (2026-10-16, ten cases, seven checks, agent on Claude Sonnet 5.5):
 
@@ -159,7 +160,7 @@ What changed between the two: a terrain-only scenic score, the deterministic `pl
 | 2 | 15/15 | $0.55 | nothing |
 | 3 | 14/15 | $0.55 | `boston-acadia-3-days`: a reply of 150 words, when the limit is under 150 |
 
-Thirteen of the fifteen cases passed every check in all three runs. No tool call failed, and the safety checks passed every time. The 9:00 mistake was fixed after these runs, so their scores don't include the fix: the case then passed three times out of three live. Reading the replies also found mistakes that no check covers: a wrong weekday in run 2, and daylight claims in all three runs ([details](docs/technical-report.md#46-three-independent-runs-1-december)).
+Thirteen of the fifteen cases passed every check in all three runs. No tool call failed, and the safety checks passed every time. The 9:00 mistake was fixed after these runs, so their scores don't include the fix: the case then passed three times out of three live. Reading the replies also found mistakes those twelve checks missed: a wrong weekday in run 2 (with the check added since, it is 14/15), and daylight claims in all three runs. The weekday and a route selected without being asked were fixed on 2026-12-02 and two checks added; the full suite hasn't run since ([details](docs/technical-report.md#46-three-independent-runs-1-december)).
 
 **Earlier repeat runs** (2026-10-28 and 29, fourteen cases, ten checks, agent on Claude Sonnet 5.5; [summary file](Backend/evals/reports/2026-10-28.summary.json)):
 
@@ -185,7 +186,7 @@ python -m uvicorn app.main:app --port 8001
 python -m evals.run --api-base http://localhost:8001
 ```
 
-A full run of fifteen cases costs about $0.55, takes about 40 minutes and stops itself at `--max-cost` (default $7). `python -m evals.summarize` turns run reports into a small summary file.
+A full run costs about $0.60, takes about 40 minutes and stops itself at `--max-cost` (default $7). `python -m evals.summarize` turns run reports into a small summary file.
 
 ## Tests and checks
 
@@ -193,7 +194,7 @@ A full run of fifteen cases costs about $0.55, takes about 40 minutes and stops 
 
 | Check | Command | Result |
 |---|---|---|
-| Backend unit and API tests | `pytest` | 323 passed, 1 skipped |
+| Backend unit and API tests | `pytest` | 406 passed, 1 skipped |
 | Python lint | `ruff check .` | All checks passed |
 | Frontend types | `npm run typecheck` | 0 errors |
 | Frontend unit tests (Google Maps links, GPX, share links) | `npm test` | 8 passed |
@@ -210,7 +211,8 @@ The tests cover the following, with the model stubbed out:
 - OpenRouteService retries, deadlines and failures, and failed tool calls showing as failed
 - place searches (Geoapify, Overpass, the OpenRouteService fallback) and their cache
 - the trip on screen reaching a conversation that was lost
-- place names and clock times no tool returned, and the one rewrite
+- place names and clock times no tool returned, wrong weekdays, and the one rewrite
+- selecting a route only when asked
 - share links: what they show, what they leave out, and the rate limit
 - settings, including that errors never print their values
 
@@ -383,7 +385,7 @@ docs/screenshots/          the images in this README
 - **`PUBLIC_DEMO` covers trips and routes only.** `/location/search`, `/pois/search`, `/weather/*` and `POST /trips/{id}/plan` stay public. They write nothing, but each call spends OpenRouteService or Open-Meteo quota.
 - **The per-IP limit trusts the proxy.** The visitor's address comes from the `X-Forwarded-For` header set by the nginx container. Don't publish the backend's port directly, or a client could set that header itself.
 - **Stop planning assumes a uniform pace** along the route and uses the origin's time zone for the whole trip.
-- **The agent still slips.** In four runs on 2026-12-01 it called a place the nearest three times when its results had a closer one, and once named a town (Lost Hills) not found in the saved place results. A prompt rule and an eval check (`nearest_is_nearest`) now cover the first; it hasn't come back in the three full runs since. A narrowed claim ("nearest that allows RVs") isn't checked. For the second, an answer naming a place nothing mentions is now rewritten once before it's shown, and `place_names_grounded` checks for it. That test is a heuristic: it reads names after words like "near", "in" or "through", and accepts a name that appears anywhere in the tool results. If the rewrite still has the name, it's shown. Clock times are checked the same way, to the minute. Still open: a wrong weekday for a date (three replies to one eval case), and a route selected once without being asked.
+- **The agent still slips.** In four runs on 2026-12-01 it called a place the nearest three times when its results had a closer one, and once named a town (Lost Hills) not found in the saved place results. A prompt rule and an eval check (`nearest_is_nearest`) now cover the first; it hasn't come back in the three full runs since. A narrowed claim ("nearest that allows RVs") isn't checked. For the second, an answer naming a place nothing mentions is now rewritten once before it's shown, and `place_names_grounded` checks for it. That test is a heuristic: it reads names after words like "near", "in" or "through", and accepts a name that appears anywhere in the tool results. If the rewrite still has the name, it's shown. Clock times are checked the same way, to the minute. A weekday written with its date is checked too, but not one on its own. A route is selected only when the user's words ask for it, so an unusual wording can be refused.
 - **The evals are a handful of samples** of a model whose answers vary, and have documented blind spots (place names are found by heuristic; any tool number can ground an equal number in the reply).
 - **Without a Geoapify key, searches for places to stay and eat depend on the free public Overpass service**, which swings between answering in seconds and taking minutes. With one, Geoapify is asked first and Overpass only if it fails.
   - A search waits for it with no deadline of its own (each Overpass query ends on the server within 180 s); a second server is asked as soon as the first fails or is slow, and the chat shows how long the search has been running.

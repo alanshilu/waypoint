@@ -17,7 +17,10 @@ def select_route(route_id: int) -> dict:
 
 TOOL_SCHEMA = {
     "name": "select_route",
-    "description": "Marks one of the generated routes as the user's chosen route.",
+    "description": (
+        "Marks one of the generated routes as the user's chosen route. Only when the user has asked to select, choose "
+        "or lock in a route; asking for a scenic or fastest trip to be planned is not that."
+    ),
     "strict": True,
     "input_schema": {
         "type": "object",

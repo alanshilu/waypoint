@@ -1,13 +1,14 @@
-"""Place names and clock times no tool returned: finding them, and the agent's one rewrite."""
+"""Place names and clock times no tool returned, and wrong weekdays: finding them, and the agent's one rewrite."""
 
 import json
 from contextlib import nullcontext
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
 from anthropic.types.beta import BetaMessage, BetaTextBlock, BetaToolUseBlock, BetaUsage
 
-from app.agent.grounding import ungrounded_places, ungrounded_times
+from app.agent.grounding import ungrounded_places, ungrounded_times, wrong_weekdays
 from app.agent.history import APP_CHECK, to_jsonable, trim_history
 from app.agent.orchestrator import Agent
 
@@ -78,6 +79,47 @@ def test_a_utc_offset_is_not_a_time_of_day():
     assert ungrounded_times("Leave at 5:00.", ["2026-12-02T08:00-05:00", "2026-12-02T08:00:00+05:00"]) == ["5:00"]
 
 
+# --- weekdays
+
+TODAY = date(2026, 12, 2)
+DATES = [json.dumps({"start": "2026-12-04T08:00-06:00", "stops": [{"arrival_date": "2027-01-01"}]})]
+
+
+def test_finds_the_weekday_of_another_day():
+    # the reply of 2026-12-01, full run 2
+    assert wrong_weekdays("Leave Thursday, December 4 at 8:00 on the fastest route.", DATES, TODAY) == [
+        "Thursday, December 4 is a Friday"]
+
+
+@pytest.mark.parametrize("text", [
+    "Thursday December 4", "Thu Dec 4", "Thurs, Dec. 4th", "Thursday 4 December", "Thursday the 4th of December",
+    "Thursday 12/4", "Thursday (2026-12-04)", "Thursday, December 4, 2026", "December 4 (Thursday)", "Dec 4, a Thursday",
+    "Friday, January 2", "Monday, Jan 1", "Sunday, March 1",  # 1 March 2026 is a Sunday, but 2027's is nearer
+])
+def test_wrong_weekdays_in_other_forms(text):
+    assert len(wrong_weekdays(text, DATES, TODAY)) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "Friday, December 4", "Fri Dec 4", "Friday 4 December", "Fri 12/4", "2026-12-04 (Friday)", "Friday, January 1",
+    "Open Monday to Thursday, 4 miles away.", "Opens at 11:00 on Thursday. December 4 looks dry.",
+    "Thursday, then December 4", "Friday, December 4, 2026", "Monday, March 1", "Tuesday, February 30",
+    "Saturday, and May 4 is later", "Sunrise 12/4",
+])
+def test_right_weekdays_and_weekdays_alone_pass(text):
+    assert wrong_weekdays(text, DATES, TODAY) == []
+
+
+def test_the_model_is_given_the_weekday_of_each_date():
+    from app.agent.model_view import model_view
+
+    seen = model_view({"start": "2026-12-04T08:00-06:00", "stops": [{"arrival_date": "2026-12-05", "forecast": {"date": "2026-12-05"}}]})
+    assert seen["start_weekday"] == "Friday"
+    assert seen["stops"][0]["arrival_date_weekday"] == seen["stops"][0]["forecast"]["date_weekday"] == "Saturday"
+    assert model_view({"start": [1.0, 2.0], "date": None, "arrival_date": "soon"}) == {
+        "start": [1.0, 2.0], "date": None, "arrival_date": "soon"}
+
+
 # --- the agent
 
 def usage():
@@ -146,6 +188,13 @@ def test_a_place_and_a_time_share_the_one_rewrite():
 def test_a_time_the_user_gave_is_not_rewritten():
     turn, _ = run(answer("Leaving at 9:00 works."), message="SF to LA, leaving 9am")
     assert turn.usage.requests == 1
+
+
+def test_a_wrong_weekday_is_rewritten_before_anyone_sees_it():
+    turn, clients = run(answer("Leave Thursday, December 4, 2026."), answer("Leave Friday, December 4, 2026."), message="SF to LA")
+    assert turn.reply == "Leave Friday, December 4, 2026."
+    note = clients.sent[-1][-1]["content"]
+    assert note.startswith(APP_CHECK) and "Thursday, December 4, 2026 is a Friday" in note and "mentions" not in note
 
 
 def test_only_one_rewrite():

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 # Size limit for a step's result in the trace. The full result stays on the step in memory (full_result)
@@ -13,11 +14,24 @@ def truncate(text: str, limit: int = TRACE_RESULT_LIMIT) -> str:
     return text if len(text) <= limit else text[:limit] + f"... [truncated, {len(text)} chars]"
 
 
+# Dates the model writes about. Their weekday is given with them: a model left to work it out can get it wrong.
+DATE_KEYS = ("arrival_date", "date", "start")
+
+
+def weekday(value: Any) -> str | None:
+    """"Friday" for an ISO date or date-time, None for anything else."""
+    try:
+        return date.fromisoformat(value[:10]).strftime("%A")
+    except (TypeError, ValueError):
+        return None
+
+
 def model_view(result: Any) -> Any:
     """
     The tool result as the model sees it. Route geometry, elevation samples and turn-by-turn directions are
     replaced by short summaries: the model never needs hundreds of coordinates (plan_stops gives it the
-    points it may use), and they would be re-sent on every loop iteration. The trace keeps the full result.
+    points it may use), and they would be re-sent on every loop iteration. Dates get their weekday. The trace keeps the
+    full result.
     """
     if isinstance(result, dict):
         out = {}
@@ -32,6 +46,8 @@ def model_view(result: Any) -> Any:
                 out[key] = {"steps": len(value)}
             else:
                 out[key] = model_view(value)
+                if key in DATE_KEYS and (day := weekday(value)):
+                    out[f"{key}_weekday"] = day
         return out
     if isinstance(result, list):
         return [model_view(v) for v in result]

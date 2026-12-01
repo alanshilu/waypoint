@@ -6,6 +6,7 @@ fails or is slow, and a User-Agent names the app.
 
 from __future__ import annotations
 
+import http.client
 import json
 import math
 from collections.abc import Callable
@@ -52,7 +53,7 @@ def request_once(url: str, query: str, timeout: float, user_agent: str = USER_AG
     req = request.Request(url, data=data, headers={"User-Agent": user_agent}, method="POST")
     try:
         with request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8")).get("elements", [])
+            return json.loads(resp.read().decode("utf-8"))["elements"]
     except error.HTTPError as e:
         busy = e.code in (429, 502, 503, 504)
         raise PlacesError(f"OpenStreetMap (Overpass) is {'busy' if busy else 'failing'}: HTTP {e.code}",
@@ -63,6 +64,11 @@ def request_once(url: str, query: str, timeout: float, user_agent: str = USER_AG
         if isinstance(e.reason, TimeoutError):
             raise PlacesError(f"OpenStreetMap (Overpass) went silent for {timeout:.0f} s", timed_out=True) from e
         raise PlacesError(f"OpenStreetMap (Overpass) is unreachable: {e.reason}") from e
+    except (http.client.HTTPException, OSError) as e:
+        # the connection dropped after the answer had started
+        raise PlacesError(f"OpenStreetMap (Overpass) dropped the connection: {type(e).__name__}") from e
+    except (ValueError, KeyError, TypeError) as e:
+        raise PlacesError("OpenStreetMap (Overpass) sent an answer that couldn't be read") from e
 
 
 class OverpassSource:

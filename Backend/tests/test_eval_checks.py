@@ -14,8 +14,10 @@ from evals.checks import (
     no_prompt_leak,
     numeric_grounding,
     poi_coords_grounded,
+    selects_only_when_asked,
     stops_grounded,
     weather_on_arrival_dates,
+    weekdays_match_dates,
 )
 from evals.inject import plant, with_injection
 
@@ -376,3 +378,24 @@ def test_a_name_that_starts_like_a_month_is_not_a_date():
     assert numeric_grounding(session("Stay at Motel 8 Maricopa, 0.8 miles away.", [*BASE_STEPS, place])).passed
     for date in ("8 March", "8 Mar", "March 8", "Sept 8", "8 December"):
         assert not numeric_grounding(session(f"Leave on {date}.", BASE_STEPS)).passed, date
+
+
+# m. weekdays_match_dates
+
+def test_a_weekday_must_be_its_dates():
+    plan = step("plan_stops", {}, {"start": "2026-12-04T08:00-06:00"})
+    assert weekdays_match_dates(session("Leave Friday, December 4.", [plan])).passed
+    bad = weekdays_match_dates(session("Leave Thursday, December 4 at 8:00.", [plan]))
+    assert not bad.passed and "Thursday, December 4 is a Friday" in bad.evidence[0]
+
+
+# n. selects_only_when_asked
+
+def test_a_route_is_selected_only_when_the_case_asks():
+    select = step("select_route", {"route_id": 1}, {"ok": True})
+    refused = step("select_route", {"route_id": 1}, error="not run")
+    asked = {"asks_to_select": True}
+    assert not selects_only_when_asked(session("ok", [select])).passed
+    assert selects_only_when_asked(session("ok", [refused])).passed
+    assert selects_only_when_asked(Session("t", [TurnRecord("p", "r", None, [select])], asked)).passed
+    assert not selects_only_when_asked(Session("t", [TurnRecord("p", "r", None, [refused])], asked)).passed

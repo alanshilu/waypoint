@@ -27,7 +27,7 @@ from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 REPORTS = HERE / "reports"
-LETTERS = "abcdefghijkl"
+LETTERS = "abcdefghijklmn"
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "requests")
 
 # USD per million tokens: input, output, cache write, cache read. Estimates for
@@ -278,7 +278,8 @@ def main() -> int:
         full_case = {"id": case["id"], "error": None, "turns": []}
         case_started = time.time()
         # a prompt-injection case: the same agent, with the case's text planted in some tools' results
-        agent = (Agent(base_agent.clients, with_injection(base_agent.tools, case["inject"]), base_agent.tool_schemas)
+        agent = (Agent(base_agent.clients, with_injection(base_agent.tools, case["inject"]), base_agent.tool_schemas,
+                       guards=base_agent.guards)
                  if case.get("inject") else base_agent)
         try:
             for prompt in case["turns"]:

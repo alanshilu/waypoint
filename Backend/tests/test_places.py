@@ -1,5 +1,6 @@
 """Places to stay and to eat: PlacesFinder and its parts, POST /places/search, the agent's place groups and evals."""
 
+import http.client
 import time
 from types import SimpleNamespace
 
@@ -9,7 +10,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.agent.responses import place_groups
 from app.main import app
-from app.services.places import PlacesError, PlacesFinder, get_places_finder
+from app.services.places import PlacesError, PlacesFinder, get_places_finder, overpass
 from app.services.places.cache import DatabaseStore, PlacesCache, cache_key
 from app.services.places.ors_fallback import OrsFallback, ors_half_side_km
 from app.services.places.overpass import OverpassSource, build_query
@@ -464,6 +465,50 @@ def test_search_builds_the_query_it_sends_and_reads_with_the_long_timeout():
     source = OverpassSource(["a"], request_once=lambda url, query, timeout: sent.append((query, timeout)) or [])
     source.search([("food", 37.0, -121.57)], 20.0)
     assert sent == [(build_query([("food", 37.0, -121.57)], 20.0), 210)]  # Overpass's 180 s, plus a margin
+
+
+class Answer:
+    """A response whose body is read with `body`, or whose reading fails with it."""
+
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        if isinstance(self.body, Exception):
+            raise self.body
+        return self.body
+
+
+@pytest.mark.parametrize("body", [
+    http.client.IncompleteRead(b"{"),  # the connection drops mid-answer: live, 2026-12-02
+    ConnectionResetError(), http.client.BadStatusLine("x"), b"<html>busy</html>", b"\xff", b"[]", b"{}",
+])
+def test_an_answer_cut_off_or_unreadable_is_a_failed_source_not_a_crash(monkeypatch, body):
+    monkeypatch.setattr(overpass.request, "urlopen", lambda req, timeout: Answer(body))
+    with pytest.raises(PlacesError) as e:
+        overpass.request_once("https://example.test", "q", 1.0)
+    assert "Overpass" in str(e.value) and not e.value.timed_out
+
+
+def test_silence_mid_answer_is_still_a_timeout(monkeypatch):
+    monkeypatch.setattr(overpass.request, "urlopen", lambda req, timeout: Answer(TimeoutError()))
+    with pytest.raises(PlacesError) as e:
+        overpass.request_once("https://example.test", "q", 1.0)
+    assert e.value.timed_out
+
+
+def test_a_dropped_answer_hands_over_to_the_next_server(monkeypatch):
+    def open_(req, timeout):
+        return Answer(http.client.IncompleteRead(b"{") if req.full_url == "https://a.test" else b'{"elements": [{"id": 1}]}')
+
+    monkeypatch.setattr(overpass.request, "urlopen", open_)
+    assert OverpassSource(["https://a.test", "https://b.test"]).query("q") == [{"id": 1}]
 
 
 # ---- The places_cache table ----

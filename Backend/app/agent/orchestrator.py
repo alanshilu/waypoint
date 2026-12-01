@@ -14,15 +14,16 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 import anthropic
 
 from app.agent.answer import FINAL_ANSWER_SCHEMA, parse_final_answer, refusal_answer, render_reply
-from app.agent.grounding import ungrounded_places, ungrounded_times
+from app.agent.grounding import ungrounded_places, ungrounded_times, wrong_weekdays
 from app.agent.history import APP_CHECK
 from app.agent.model_view import model_view, truncate
 from app.agent.prompt import SYSTEM_PROMPT
+from app.agent.selection import refuse_unasked_selection
 from app.core.config import settings
 from app.services import deadline
 
@@ -140,22 +141,35 @@ def _given(messages: list) -> list[str]:
     return out
 
 
-def unbacked(answer: dict, messages: list) -> tuple[list[str], list[str]]:
-    """Place names, and clock times, in an answer that nothing in the conversation mentions (grounding.py)."""
+class Unbacked(NamedTuple):
+    """What in an answer nothing in the conversation backs (grounding.py)."""
+
+    places: list[str]
+    times: list[str]
+    weekdays: list[str]  # "Thursday, December 4 is a Friday"
+
+
+def unbacked(answer: dict, messages: list) -> Unbacked:
     reasons = [str(p.get("reason") or "") for p in answer.get("places") or [] if isinstance(p, dict)]
     text, given = "\n".join([render_reply(answer), *reasons]), _given(messages)
-    return ungrounded_places(text, given), ungrounded_times(text, given)
+    return Unbacked(ungrounded_places(text, given), ungrounded_times(text, given), wrong_weekdays(text, given))
 
 
-def rewrite_note(places: list[str], times: list[str]) -> str:
+def rewrite_note(found: Unbacked) -> str:
     """What the model is told about an answer the user hasn't seen, to give it again without what nothing backs."""
-    note = [f"{APP_CHECK} no tool result or user message mentions {', '.join(places + times)}. The user has not seen your "
-            "answer. Give it again in full, without those."]
-    if places:
-        note.append("Use the place names the tools returned, even where that is only a county.")
-    if times:
+    note = [APP_CHECK]
+    if found.places or found.times:
+        note.append(f"no tool result or user message mentions {', '.join(found.places + found.times)}.")
+    if found.weekdays:
+        note.append(f"Wrong weekday: {'; '.join(found.weekdays)}.")
+    note.append("The user has not seen your answer. Give it again in full, with this put right.")
+    if found.places:
+        note.append("Leave those names out: use the place names the tools returned, even where that is only a county.")
+    if found.times:
         note.append("A time you write must be one a tool returned or the user gave, copied exactly; leave out any claim "
                     "that rested on the others.")
+    if found.weekdays:
+        note.append("The date is what the tools gave: correct its weekday, and check that no other claim rested on it.")
     return " ".join(note) + " Change nothing else.]"
 
 
@@ -186,13 +200,16 @@ def _call_tokens(usage) -> dict:
 
 class Agent:
     def __init__(self, clients: ModelClients, tools: Mapping[str, Callable[..., Any]], tool_schemas: list[dict], *,
-                 system_prompt: str = SYSTEM_PROMPT, model: str | None = None, effort: str | None = None):
+                 system_prompt: str = SYSTEM_PROMPT, model: str | None = None, effort: str | None = None,
+                 guards: Mapping[str, Callable[[list], str | None]] | None = None):
+        """guards: for a tool that mustn't always run, why it can't now, given the conversation, or None if it can."""
         self.clients = clients
         self.tools = tools
         self.tool_schemas = tool_schemas
         self.system_prompt = system_prompt
         self.model = model or settings.agent_model
         self.effort = effort or settings.agent_effort
+        self.guards = dict(guards or {})
 
     def run(self, conversation_history: list, user_message: str,
             on_event: Callable[[dict], None] | None = None, api_key: str | None = None) -> AgentTurn:
@@ -259,16 +276,15 @@ class Agent:
             if response.stop_reason != "tool_use":
                 text = "".join(block.text for block in response.content if block.type == "text")
                 answer = parse_final_answer(text, response.stop_reason)
-                places, times = unbacked(answer, messages)
-                invented = places + times
-                if invented and not rewritten and model_call + 1 < MAX_MODEL_CALLS_PER_TURN:
+                found = unbacked(answer, messages)
+                if any(found) and not rewritten and model_call + 1 < MAX_MODEL_CALLS_PER_TURN:
                     # once: a second answer is shown as it is
                     rewritten = True
-                    log.info("Answer has places or times no tool returned, asking for a rewrite: %s", invented)
-                    messages.append({"role": "user", "content": rewrite_note(places, times)})
+                    log.info("Answer has something no tool backs, asking for a rewrite: %s", found)
+                    messages.append({"role": "user", "content": rewrite_note(found)})
                     continue
-                if invented:
-                    log.warning("Answer still has places or times no tool returned: %s", invented)
+                if any(found):
+                    log.warning("Answer still has something no tool backs: %s", found)
                 return AgentTurn(render_reply(answer), messages, steps, usage, answer)
 
             tool_results = []
@@ -281,7 +297,8 @@ class Agent:
                 started = time.perf_counter()
                 hit = key in cache
                 if not hit:
-                    result, error = self._run_tool(block.name, args)
+                    refused = self.guards[block.name](messages) if block.name in self.guards else None
+                    result, error = (None, refused) if refused else self._run_tool(block.name, args)
                     content = (json.dumps(model_view(result), default=str) if error is None
                                else f"Error calling {block.name}: {error}")
                     cache[key] = (content, result, error)
@@ -310,7 +327,8 @@ def get_agent() -> Agent:
     """The app's agent: Anthropic, on the server's key, with every tool in app/agent/tools. The FastAPI dependency."""
     from app.agent.tools import TOOL_FUNCTIONS, TOOL_SCHEMAS
 
-    return Agent(AnthropicClients(settings.anthropic_api_key), TOOL_FUNCTIONS, TOOL_SCHEMAS)
+    return Agent(AnthropicClients(settings.anthropic_api_key), TOOL_FUNCTIONS, TOOL_SCHEMAS,
+                 guards={"select_route": refuse_unasked_selection})
 
 
 def run_agent_turn(conversation_history: list, user_message: str,
