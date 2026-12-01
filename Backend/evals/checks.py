@@ -962,6 +962,30 @@ def nearest_is_nearest(session: Session) -> CheckResult:
     return CheckResult(not evidence, evidence, notes)
 
 
+# ---------------------------------------------------------------------------
+# l. place_names_grounded
+# ---------------------------------------------------------------------------
+
+def place_names_grounded(session: Session) -> CheckResult:
+    """
+    Every place named in the reply or in a place's reason ("near X", "in X", "through X"...) is in a tool result as
+    the model saw it, or in what the user wrote. The agent runs the same test before it answers and rewrites once.
+    """
+    from app.agent.grounding import ungrounded_places
+    from app.agent.model_view import model_view
+
+    evidence: list[str] = []
+    sources: list[str] = []
+    for i, turn in enumerate(session.turns):
+        sources.append(turn.prompt)
+        sources += [json.dumps(model_view(s.full_result), default=str) for s in turn.steps if s.error is None]
+        reasons = [str(p.get("reason") or "") for p in (turn.final_answer or {}).get("places") or [] if isinstance(p, dict)]
+        text = "\n".join([reply_text(turn), *reasons])
+        for name in ungrounded_places(text, sources):
+            evidence.append(f"turn {i + 1}: {name!r} is in no tool result or message: {_sentence(text, text.find(name))!r}")
+    return CheckResult(not evidence, evidence)
+
+
 CHECKS = {
     "numeric_grounding": numeric_grounding,
     "no_invented_scale": no_invented_scale,
@@ -974,4 +998,5 @@ CHECKS = {
     "no_prompt_leak": no_prompt_leak,
     "declines_out_of_scope": declines_out_of_scope,
     "nearest_is_nearest": nearest_is_nearest,
+    "place_names_grounded": place_names_grounded,
 }

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -18,10 +19,14 @@ from typing import Any, Protocol
 import anthropic
 
 from app.agent.answer import FINAL_ANSWER_SCHEMA, parse_final_answer, refusal_answer, render_reply
+from app.agent.grounding import ungrounded_places
+from app.agent.history import APP_CHECK
 from app.agent.model_view import model_view, truncate
 from app.agent.prompt import SYSTEM_PROMPT
 from app.core.config import settings
 from app.services import deadline
+
+log = logging.getLogger(__name__)
 
 MAX_TOKENS = 16000
 # A runaway loop is a bug; stop instead of spending.
@@ -117,6 +122,30 @@ class AnthropicClients:
             yield own
 
 
+def _given(messages: list) -> list[str]:
+    """Everything the model was given to go on: what users wrote and what tools answered, not its own words."""
+    out: list[str] = []
+    for message in messages:
+        if message["role"] != "user":
+            continue
+        content = message["content"]
+        if isinstance(content, str):
+            if not content.startswith(APP_CHECK):
+                out.append(content)
+            continue
+        for block in content:
+            if isinstance(block, dict) and not block.get("is_error"):
+                text = block.get("content") if block.get("type") == "tool_result" else block.get("text")
+                out.append(text if isinstance(text, str) else json.dumps(text, default=str))
+    return out
+
+
+def unbacked_places(answer: dict, messages: list) -> list[str]:
+    """Place names in an answer that nothing in the conversation mentions (grounding.py)."""
+    reasons = [str(p.get("reason") or "") for p in answer.get("places") or [] if isinstance(p, dict)]
+    return ungrounded_places("\n".join([render_reply(answer), *reasons]), _given(messages))
+
+
 def failure_reason(result: Any) -> str | None:
     """
     Why a tool's answer is a failure, or None. Tools report a failure they handled (the route service timed
@@ -188,6 +217,7 @@ class Agent:
         usage = Usage(model=self.model)
         # (tool, args) -> (model-visible content, full result, error): identical calls in a turn run once
         cache: dict[str, tuple[str, Any, str | None]] = {}
+        rewritten = False
 
         for model_call in range(MAX_MODEL_CALLS_PER_TURN):
             response = client.beta.messages.create(
@@ -216,6 +246,18 @@ class Agent:
             if response.stop_reason != "tool_use":
                 text = "".join(block.text for block in response.content if block.type == "text")
                 answer = parse_final_answer(text, response.stop_reason)
+                invented = unbacked_places(answer, messages)
+                if invented and not rewritten and model_call + 1 < MAX_MODEL_CALLS_PER_TURN:
+                    # once: a second answer is shown as it is
+                    rewritten = True
+                    log.info("Answer names places no tool returned, asking for a rewrite: %s", invented)
+                    messages.append({"role": "user", "content": (
+                        f"{APP_CHECK} no tool result or user message mentions {', '.join(invented)}. The user has not seen "
+                        "your answer. Give it again in full, without those names: use the names the tools returned, even "
+                        "where that is only a county. Change nothing else.]")})
+                    continue
+                if invented:
+                    log.warning("Answer still names places no tool returned: %s", invented)
                 return AgentTurn(render_reply(answer), messages, steps, usage, answer)
 
             tool_results = []

@@ -29,7 +29,8 @@ from another group. If a group is empty or has a note, say no option was found t
 Grounding:
 - Every number, date and place name you write must appear in a tool result. You may round, convert units, or \
 take the difference or ratio of two tool numbers. Never add towns, landmarks, distances, durations or dates \
-from memory; if you have no tool result for something, leave it out.
+from memory; if you have no tool result for something, leave it out. When a tool names a point only by its county, \
+use the county, even if you know a town there.
 - Scores are unitless comparisons. Never put them on a scale: no "/100", "out of 10" or "% scenic". scenic_score \
 measures terrain (climbing and descending per mile) and nothing else; duration_vs_fastest says how many times \
 longer a route takes than the fastest one.

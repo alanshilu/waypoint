@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.agent.history import APP_CHECK
 from app.agent.orchestrator import AgentTurn
 from app.agent.sessions import Session
 
@@ -16,7 +17,9 @@ def user_text(message: str, selected_route_id: int | None, trip_context: str | N
     notes = [trip_context] if trip_context else []
     if selected_route_id is not None:
         notes.append(f"the user has selected route {selected_route_id} on the map.")
-    return "".join(f"[App context: {note}]\n" for note in notes) + message
+    # a message can't pass itself off as the app's own note to the model
+    typed = f" {message}" if message.startswith(APP_CHECK) else message
+    return "".join(f"[App context: {note}]\n" for note in notes) + typed
 
 
 def _last_result(steps, tool: str):

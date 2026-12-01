@@ -100,6 +100,7 @@ The agent's tools call the backend's own REST API over HTTP, so the agent and th
 - **Structured final answer.** The last response is JSON matching a schema: `summary`, `recommended_route_type`, `departure_window`, `stops` (ids from `plan_stops`), `places` (ids from `find_places`) and `warnings`. The chat shows the summary, departure reason and warnings; the stop ids tie each recommendation to a planned stop, which the evals check.
 - **Small context.** Route geometry and elevation samples are replaced by short summaries before the model sees them (the trace keeps the full result), and the system prompt and tool definitions are prompt-cached.
 - **Per-turn cache.** An identical tool call in the same turn runs once.
+- **Place names are checked before you see them.** If an answer names a place that no tool result or message mentions, the model is asked once to rewrite it without the name ([`grounding.py`](Backend/app/agent/grounding.py)).
 - **Guard rails.** At most 20 model calls per turn; refusals and cut-off answers become a clean reply with a warning. A tool that answers with an error counts as failed, for the model and in the chat. The turn's deadline (`AGENT_TIMEOUT_S`) travels with every tool call, so retries stop before it.
 
 | Tool | What it does |
@@ -132,7 +133,7 @@ score   = 100 × density / (density + 40)
 
 ## Evals
 
-Fifteen scripted conversations run against the real agent and a live local backend, graded by eleven checks: nine deterministic, two that also use a Claude Haiku 5.5 judge. Eleven cases cover planning and four cover safety: instructions planted in place names (two cases), a request for the system prompt and keys, and a flight booking. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md). What failed at first and what fixed it: [How I improved the agent](docs/how-i-improved-the-agent.md).
+Fifteen scripted conversations run against the real agent and a live local backend, graded by twelve checks: ten deterministic, two that also use a Claude Haiku 5.5 judge. Eleven cases cover planning and four cover safety: instructions planted in place names (two cases), a request for the system prompt and keys, and a flight booking. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md). What failed at first and what fixed it: [How I improved the agent](docs/how-i-improved-the-agent.md).
 
 **Before and after the grounding work** (2026-10-16, ten cases, seven checks, agent on Claude Sonnet 5.5):
 
@@ -182,7 +183,7 @@ A full run cost $0.33 to $0.47 and stops itself at `--max-cost` (default $7). `p
 
 | Check | Command | Result |
 |---|---|---|
-| Backend unit and API tests | `pytest` | 290 passed, 1 skipped |
+| Backend unit and API tests | `pytest` | 309 passed, 1 skipped |
 | Python lint | `ruff check .` | All checks passed |
 | Frontend types | `npm run typecheck` | 0 errors |
 | Frontend unit tests (Google Maps links, GPX, share links) | `npm test` | 8 passed |
@@ -199,6 +200,7 @@ The tests cover the following, with the model stubbed out:
 - OpenRouteService retries, deadlines and failures, and failed tool calls showing as failed
 - place searches (Geoapify, Overpass, the OpenRouteService fallback) and their cache
 - the trip on screen reaching a conversation that was lost
+- place names no tool returned, and the one rewrite
 - share links: what they show, what they leave out, and the rate limit
 - settings, including that errors never print their values
 
@@ -371,7 +373,7 @@ docs/screenshots/          the images in this README
 - **`PUBLIC_DEMO` covers trips and routes only.** `/location/search`, `/pois/search`, `/weather/*` and `POST /trips/{id}/plan` stay public. They write nothing, but each call spends OpenRouteService or Open-Meteo quota.
 - **The per-IP limit trusts the proxy.** The visitor's address comes from the `X-Forwarded-For` header set by the nginx container. Don't publish the backend's port directly, or a client could set that header itself.
 - **Stop planning assumes a uniform pace** along the route and uses the origin's time zone for the whole trip.
-- **The agent still slips.** In four runs on 2026-12-01 it called a place the nearest three times when its results had a closer one, and once named a town (Lost Hills) not found in the saved place results. A prompt rule and an eval check (`nearest_is_nearest`) now cover the first; the few runs since then got it right, which is too few to call it solved. A narrowed claim ("nearest that allows RVs") isn't checked. The second is still only caught when the town is named as a stop.
+- **The agent still slips.** In four runs on 2026-12-01 it called a place the nearest three times when its results had a closer one, and once named a town (Lost Hills) not found in the saved place results. A prompt rule and an eval check (`nearest_is_nearest`) now cover the first; the few runs since then got it right, which is too few to call it solved. A narrowed claim ("nearest that allows RVs") isn't checked. For the second, an answer naming a place nothing mentions is now rewritten once before it's shown, and `place_names_grounded` checks for it. That test is a heuristic: it reads names after words like "near", "in" or "through", and accepts a name that appears anywhere in the tool results. If the rewrite still has the name, it's shown.
 - **The evals are a handful of samples** of a model whose answers vary, and have documented blind spots (place names are found by heuristic; any tool number can ground an equal number in the reply).
 - **Without a Geoapify key, searches for places to stay and eat depend on the free public Overpass service**, which swings between answering in seconds and taking minutes. With one, Geoapify is asked first and Overpass only if it fails.
   - A search waits for it with no deadline of its own (each Overpass query ends on the server within 180 s); a second server is asked as soon as the first fails or is slow, and the chat shows how long the search has been running.

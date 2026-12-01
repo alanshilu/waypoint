@@ -21,11 +21,16 @@ def to_jsonable(messages: list) -> list[dict]:
     return out
 
 
+# The agent's own note asking the model to rewrite an answer (orchestrator.py): not something the user typed
+APP_CHECK = "[App check:"
+
+
 def _is_user_text(message: dict) -> bool:
     """A turn the user typed, as opposed to a user message carrying tool results."""
     content = message["content"]
     return message["role"] == "user" and (
-        isinstance(content, str) or not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content)
+        isinstance(content, str) and not content.startswith(APP_CHECK)
+        or not isinstance(content, str) and not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content)
     )
 
 
