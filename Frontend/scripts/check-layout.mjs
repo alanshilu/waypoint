@@ -254,7 +254,7 @@ for (const device of DEVICES) {
   if (device.tabs) {
     await page.getByRole("button", { name: /Back to chat/ }).tap();
     if (!(await page.getByLabel("Message the agent").isVisible())) fail(where, '"Back to chat" didn\'t show the chat');
-    // the menu: "Use your key" (live mode only), the developer view and the trace
+    // the menu: the developer view and the trace
     await page.getByRole("button", { name: "Menu" }).tap();
     await page.waitForTimeout(300);
     if (!(await page.locator(".mobile-menu").getByLabel(/Developer view/).isVisible())) fail(where, "no developer view in the menu");

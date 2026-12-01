@@ -9,6 +9,9 @@ GEOCODE_TIMEOUT_S = 10
 GEOCODE_RETRY_BUDGET_S = 35
 REVERSE_GEOCODE_RETRY_BUDGET_S = 15
 
+# The key goes in a header, so it is never part of a URL that could be logged
+HEADERS = {"Authorization": settings.ors_api_key, "Accept": "application/json"}
+
 
 def search_address(query: str) -> list[dict]:
     """
@@ -16,11 +19,9 @@ def search_address(query: str) -> list[dict]:
     """
     # URL encode the query (e.g., "New York" -> "New%20York")
     encoded_query = parse.quote(query)
-    url = f"https://api.openrouteservice.org/geocode/search?api_key={settings.ors_api_key}&text={encoded_query}"
+    req = request.Request(f"{ors_http.GEOCODE_URL}/search?text={encoded_query}", headers=HEADERS)
 
-    req = request.Request(url, headers={"Accept": "application/json"})
-
-    # Raises ors_http.OrsError (the key is in the URL, so the message never includes the URL)
+    # Raises ors_http.OrsError
     data = ors_http.open_json(req, timeout=GEOCODE_TIMEOUT_S, budget_s=GEOCODE_RETRY_BUDGET_S,
                               what=f"the place search for {query!r}", opener=request.urlopen)
 
@@ -62,15 +63,14 @@ def reverse_geocode(lat: float, lon: float) -> str:
     plainly a coordinate.
     """
     query = parse.urlencode({
-        "api_key": settings.ors_api_key,
         "point.lat": lat,
         "point.lon": lon,
         "size": 1,
         "layers": "locality,localadmin,county",
     })
     req = request.Request(
-        f"https://api.openrouteservice.org/geocode/reverse?{query}",
-        headers={"Accept": "application/json"},
+        f"{ors_http.GEOCODE_URL}/reverse?{query}",
+        headers=HEADERS,
     )
     try:
         data = ors_http.open_json(req, timeout=GEOCODE_TIMEOUT_S, budget_s=REVERSE_GEOCODE_RETRY_BUDGET_S,

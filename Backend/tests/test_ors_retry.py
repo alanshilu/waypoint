@@ -36,7 +36,7 @@ def no_waiting(monkeypatch):
 
 
 def http_error(status: int, headers: dict | None = None, body: str = "") -> error.HTTPError:
-    return error.HTTPError("https://api.openrouteservice.org/x", status, "error", headers or {}, io.BytesIO(body.encode()))
+    return error.HTTPError("https://api.heigit.org/x", status, "error", headers or {}, io.BytesIO(body.encode()))
 
 
 class Response:
@@ -215,6 +215,35 @@ def test_geocoding_retries_then_fails_without_the_key_in_the_message(monkeypatch
         geocoding_service.search_address("Fresno, CA")
     assert caught.value.attempts == 3
     assert settings.ors_api_key not in str(caught.value) and "api_key" not in str(caught.value)
+
+
+def test_every_ors_call_goes_to_the_current_host_with_the_key_in_a_header(monkeypatch):
+    sent = []
+
+    def record(req, timeout):
+        sent.append(req)
+        return Response(ORS_ROUTE if "directions" in req.full_url else {"features": []})
+
+    monkeypatch.setattr(routing_service.request, "urlopen", record)
+    geocoding_service.search_address("Fresno, CA")
+    geocoding_service.reverse_geocode(36.7, -119.8)
+    poi_service.fetch_pois_from_ors(0, 0, 1, 1)
+    routing_service.get_single_route(0, 0, 1, 1)
+    assert [r.full_url.split("?")[0] for r in sent] == [
+        "https://api.heigit.org/pelias/v1/search",
+        "https://api.heigit.org/pelias/v1/reverse",
+        "https://api.heigit.org/openpoiservice/v0/pois",
+        "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson",
+    ]
+    assert all(r.get_header("Authorization") == settings.ors_api_key for r in sent)
+    assert not any("api_key" in r.full_url for r in sent)
+
+
+def test_a_web_page_error_is_reported_by_its_title():
+    page = '<html lang="en"> <head> <title>Deprecated HeiGIT API URL</title> <style> body { margin: 0; } </style></head></html>'
+    with pytest.raises(OrsError) as caught:
+        call(Opener(http_error(410, body=page)))
+    assert str(caught.value) == "OpenRouteService answered HTTP 410 for the test: Deprecated HeiGIT API URL"
 
 
 def test_geocoding_does_not_retry_a_rejected_key(monkeypatch):

@@ -1,4 +1,3 @@
-import { getOwnKey } from "../ownKey";
 import { markAwake, markGaveUp, markWaking, mayBeAsleep } from "../serverStatus";
 import type {
   AgentApiResponse,
@@ -59,14 +58,6 @@ function adaptRoute(raw: RawRoute): Route {
     elevation_profile: raw.elevation_profile ?? undefined,
     directions: raw.directions ?? null,
   };
-}
-
-/** An agent message, with the user's own Anthropic key when they set one (ownKey.ts). */
-function agentPost(body: AgentMessageBody): RequestInit {
-  const init = postJson(body);
-  const key = getOwnKey();
-  if (key) init.headers = { ...init.headers, "X-Anthropic-Key": key };
-  return init;
 }
 
 export interface HttpBackend extends BackendApi, AgentApi {
@@ -140,7 +131,7 @@ export function createHttpBackend(base: string): HttpBackend {
     return (await (await send(path, init)).json()) as T;
   }
 
-  const sendAgentMessage = (body: AgentMessageBody) => request<AgentApiResponse>("/agent/message", agentPost(body));
+  const sendAgentMessage = (body: AgentMessageBody) => request<AgentApiResponse>("/agent/message", postJson(body));
 
   return {
     warmUp() {
@@ -246,7 +237,7 @@ export function createHttpBackend(base: string): HttpBackend {
      * non-streaming endpoint if the browser can't read the body as a stream.
      */
     async streamAgentMessage(body: AgentMessageBody, onEvent: (event: AgentStreamEvent) => void) {
-      const response = await send("/agent/message/stream", agentPost(body));
+      const response = await send("/agent/message/stream", postJson(body));
       if (!response.body) return sendAgentMessage(body);
 
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();

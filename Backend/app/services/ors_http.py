@@ -13,12 +13,20 @@ from __future__ import annotations
 import email.utils
 import json
 import random
+import re
 import socket
 import time
 from collections.abc import Callable
 from urllib import error, request
 
 from app.services import deadline
+
+# HeiGIT's API host; api.openrouteservice.org was switched off in November 2026 (it answers 410). Each service has
+# its own path, and takes the key in the Authorization header.
+BASE_URL = "https://api.heigit.org"
+DIRECTIONS_URL = f"{BASE_URL}/openrouteservice/v2/directions/driving-car/geojson"
+GEOCODE_URL = f"{BASE_URL}/pelias/v1"
+POIS_URL = f"{BASE_URL}/openpoiservice/v0/pois"
 
 MAX_ATTEMPTS = 3
 BASE_DELAY_S = 1.0
@@ -66,6 +74,14 @@ def retry_after_s(headers) -> float | None:
     return max(0.0, when.timestamp() - time.time())
 
 
+def readable(body: str) -> str:
+    """An error body for the chat and the trace: a web page's title instead of its markup, at most 300 characters."""
+    if re.match(r"\s*(<!doctype|<html)", body, re.I):
+        title = re.search(r"<title>(.*?)</title>", body, re.I | re.S)
+        body = title.group(1).strip() if title else ""
+    return body.strip()[:300]
+
+
 def _is_timeout(exc: BaseException) -> bool:
     if isinstance(exc, (TimeoutError, socket.timeout)):
         return True
@@ -94,7 +110,7 @@ def open_json(req: request.Request, *, timeout: float, budget_s: float, what: st
             with open_(req, timeout=attempt_timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except error.HTTPError as e:
-            body = e.read().decode("utf-8", errors="replace")[:300] if e.fp is not None else ""
+            body = readable(e.read().decode("utf-8", errors="replace")) if e.fp is not None else ""
             failure = OrsError(f"OpenRouteService answered HTTP {e.code} for {what}: {body}".rstrip(": "),
                                status=e.code, attempts=attempt)
             if not is_retryable_status(e.code):

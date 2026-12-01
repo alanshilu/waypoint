@@ -9,7 +9,7 @@ from app.core.config import settings
 from app.models.poi import POI
 from app.services import ors_http
 
-URL = "https://api.openrouteservice.org/pois"
+URL = ors_http.POIS_URL
 # Seconds for one attempt, and for all attempts of one search together
 POI_TIMEOUT_S = 30
 POI_RETRY_BUDGET_S = 75

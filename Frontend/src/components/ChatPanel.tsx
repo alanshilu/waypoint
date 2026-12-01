@@ -3,12 +3,11 @@ import type { FormEvent } from "react";
 import { capabilities } from "../api";
 import { routeName } from "../format";
 
-// The scripted mock answers from fixtures; only the real agent takes the user's own Anthropic key
+// The scripted mock answers from fixtures
 const MOCK_REPLIES = capabilities.replies === "mock";
 import { usePrefs } from "../state/prefs";
 import { useTrip } from "../state/TripProvider";
 import type { StepView } from "../types";
-import OwnKeyPanel from "./OwnKeyPanel";
 import ServerWaking from "./ServerWaking";
 
 // The mock agent only knows San Francisco to Los Angeles; the real one takes any US drive
@@ -166,8 +165,7 @@ export default function ChatPanel({ collapsed, onToggleCollapsed, onOpenGuide }:
       <header className="chat-head">
         <span className="brand">Waypoint</span>
         <span className="chat-head-side">
-          {!MOCK_REPLIES && <OwnKeyPanel />}
-          <span className={MOCK_REPLIES ? "mode-badge mock" : "mode-badge"}>{MOCK_REPLIES ? "Mock data" : "Live API"}</span>
+          {MOCK_REPLIES && <span className="mode-badge mock">Mock data</span>}
           <button type="button" className="head-button" aria-label="How to use Waypoint" title="How to use Waypoint" onClick={onOpenGuide}>
             ?
           </button>

@@ -7,7 +7,7 @@ from urllib import request
 from app.core.config import settings
 from app.services import ors_http
 
-URL = "https://api.openrouteservice.org/v2/directions/driving-car/geojson"
+URL = ors_http.DIRECTIONS_URL
 
 HEADERS = {
     "Authorization": settings.ors_api_key,

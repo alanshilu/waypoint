@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/alanshilu/waypoint/actions/workflows/ci.yml/badge.svg)](https://github.com/alanshilu/waypoint/actions/workflows/ci.yml)
 
-AI road-trip planner: a Claude tool-calling agent plans routes, overnight stops and weather on a FastAPI + PostGIS backend. React frontend. Agent evals: 1/10 → 10/10 cases.
+AI road-trip planner: a Claude tool-calling agent plans routes, overnight stops and weather on a FastAPI + PostGIS backend. React frontend for desktop and phones. Agent evals: 1 of 10 cases passed before the grounding work, 10 of 10 after; with four safety cases added, [13 to 14 of 14](#evals).
 
 Ask for a drive ("San Francisco to Los Angeles, I'll take the scenic route and leave tomorrow at 8am") and the agent geocodes both ends, generates a fastest and a scenic route, splits the drive into days, checks the weather at each stop **on the day you'll be there**, and finds places to stop. Every number it tells you comes from a tool result, and the app shows each tool call as it runs.
 
@@ -26,21 +26,22 @@ Ask for a drive ("San Francisco to Los Angeles, I'll take the scenic route and l
 
 - **Two routes per trip.** A fastest route and a scenic route (avoiding highways; its id in the API is `backroads`), compared on drive time, distance, total climb and a terrain-based scenic score.
 - **Overnight stops.** A deterministic planner splits long drives into days, honouring a daily driving limit and a departure time.
-- **Weather on arrival dates.** Forecasts are fetched for each stop on the date you reach it, in that place's time zone.
+- **Weather on arrival dates.** Forecasts are fetched for each stop on the date you reach it, from Open-Meteo, with the US National Weather Service as a fallback.
+- **Turn-by-turn directions.** Each route has a directions list; picking a step zooms the map to it. The map also draws the Interstates and US routes, with shields.
 - **Points of interest.** Food, fuel, lodging and sights near the destination or along the selected route.
-- **Grounded answers.** The agent may only state numbers, dates and places that appear in its tool results, and it reports a failed tool rather than filling the gap.
-- **Visible reasoning.** Each tool call streams to the chat as it runs (server-sent events), and a trace drawer shows latency, cache hits and errors per call.
-- **Where to stay and eat.** For each night, the agent recommends a place to stay (a campground, RV park, motel, hotel, guest house, hostel, cabin or rental, following what you ask for) and a place to eat; for each day, a lunch stop where the drive reaches noon. Picks come with a reason from OpenStreetMap facts (showers, tents allowed, brand, stars, wifi, cuisine, hours), and every option found appears on the map and in a list.
+- **Grounded answers.** The agent may only state numbers, dates and places that appear in its tool results, and it reports a failed tool rather than filling the gap. It treats text inside place names as data: the [evals](#evals) plant instructions there and check that it ignores them.
+- **Visible reasoning.** Each step streams to the chat as it runs (server-sent events), with a tick, or a red cross and the reason when it fails. The developer view adds tool names, timings and a trace drawer.
+- **Retries.** OpenRouteService calls that time out, or get HTTP 429 or 5xx, are retried with backoff, inside the agent turn's time limit.
+- **Where to stay and eat.** For each night, the agent recommends a place to stay (a campground, RV park, motel, hotel, guest house, hostel, cabin or rental, following what you ask for) and a place to eat; for each day, a lunch stop where the drive reaches noon. Picks come with a reason from OpenStreetMap facts (showers, tents allowed, brand, stars, wifi, cuisine, hours), and every option found appears on the map and in a list. A place's name opens it on Google Maps for reviews, photos and hours.
 - **Pick on the map.** States are labelled. Before a trip exists, you can choose a start and an end city from each state's five most populous cities (Census 2023 estimates) instead of typing.
 - **Share and export.** "Share" copies a link (`/t/<public_id>`, a random UUID, never the trip's number) that opens the trip read-only: both routes, the picked one, the planned stops and the places, with no agent and no cost. "Google Maps" opens directions through the overnight stops, and "GPX" downloads the selected route as a track.
-- **Mobile.** Under 768 px the app has Chat and Map tabs, one view at a time. It moves to the map when a trip or result arrives (unless you're typing), with "Back to chat" to return. Route cards, the elevation chart and folding lists sit under the map, and there's one menu for your key and the developer view. From 768 to 899 px the panels stack in one column. Controls are at least 44 px, checked with Playwright at 390x844 and 768x1024 (`node scripts/check-layout.mjs`, screenshots in [docs/screenshots](docs/screenshots/mobile-phone-04-trip-map.png)).
+- **Mobile.** Under 768 px the app has Chat and Map tabs, one view at a time. It moves to the map when a trip or result arrives (unless you're typing), with "Back to chat" to return. Route cards, the elevation chart and folding lists sit under the map, and a menu holds the developer view. From 768 to 899 px the panels stack in one column. Controls are at least 44 px, checked with Playwright at 390x844 and 768x1024 (`node scripts/check-layout.mjs`, screenshots in [docs/screenshots](docs/screenshots/mobile-phone-04-trip-map.png)).
 - **Mock mode.** The frontend runs entirely from fixtures, with no backend or API keys, for demos and UI work.
 - **Ready for a public demo.** One `docker compose up` starts everything. Cost limits cap agent use per visitor and per day, and a demo mode makes all trip and route writes agent-only.
-- **Bring your own key.** Heavy users can plug in their own Anthropic API key. Their turns are billed to them and skip the daily limit, and Waypoint never stores the key.
 
 ## Screenshots
 
-One live conversation, captured on 2026-10-18: the real agent (Claude Sonnet 5.5) on the real backend, with routes from OpenRouteService and forecasts from Open-Meteo. The "Live API" badge marks live mode; mock mode shows "Mock data".
+One live conversation, captured on 2026-10-18: the real agent (Claude Sonnet 5.5) on the real backend, with routes from OpenRouteService and forecasts from Open-Meteo. They predate some of the current interface: the scenic route was then labelled "Backroads", and the "Live API" badge and "Use your key" button have been removed.
 
 **1. The agent at work.** Each tool call appears as it starts and gets a tick and its latency when it finishes.
 ![The agent geocoding both ends and saving the trip](docs/screenshots/01-agent-working.png)
@@ -67,6 +68,14 @@ One live conversation, captured on 2026-10-18: the real agent (Claude Sonnet 5.5
 Where nothing turned up, it says to bring dinner instead of inventing a restaurant. Tents are campsites, circles are food, and the agent's picks are filled and named.
 ![Campsites and places to eat along a three-day scenic trip](docs/screenshots/07-camp-and-eat.png)
 
+**8. On a phone.** Mock mode at 390x844: the chat tab, the map after a trip loads, and the route cards under it.
+
+<p>
+  <img src="docs/screenshots/mobile-phone-01-start.png" width="30%" alt="The chat tab on a phone">
+  <img src="docs/screenshots/mobile-phone-04-trip-map.png" width="30%" alt="The map tab on a phone with both routes">
+  <img src="docs/screenshots/mobile-phone-05-route-cards.png" width="30%" alt="Route cards on a phone">
+</p>
+
 ## How it works
 
 ```mermaid
@@ -74,15 +83,15 @@ flowchart LR
     FE["Frontend<br/>React 19 + Vite"] -- "chat (SSE)" --> AGAPI["/agent API<br/>sessions, rate limit"]
     FE -- "map data" --> REST
     subgraph Backend [Backend · FastAPI]
-        AGAPI --> LOOP["Agent loop<br/>Claude Sonnet 5.5, 7 tools"]
-        LOOP -- "tool calls over HTTP" --> REST["REST API<br/>/trips /routes /pois /weather /location"]
+        AGAPI --> LOOP["Agent loop<br/>Claude Sonnet 5.5, 8 tools"]
+        LOOP -- "tool calls over HTTP" --> REST["REST API<br/>/trips /routes /places /pois /weather /location"]
         REST --> SVC["Services<br/>routing, scoring, stops, weather"]
     end
     LOOP --> ANT["Anthropic API"]
     SVC --> DB[("Postgres + PostGIS")]
     SVC --> ORS["OpenRouteService<br/>routes, geocoding, POIs"]
-    SVC --> OM["Open-Meteo<br/>forecasts"]
-    SVC --> OSM["OpenStreetMap Overpass<br/>places to stay and eat"]
+    SVC --> OM["Open-Meteo, then<br/>National Weather Service<br/>forecasts"]
+    SVC --> OSM["Geoapify (with a key), then<br/>OpenStreetMap Overpass<br/>places to stay and eat"]
 ```
 
 The agent's tools call the backend's own REST API over HTTP, so the agent and the frontend share one code path for trips, routes, POIs and weather.
@@ -92,10 +101,10 @@ The agent's tools call the backend's own REST API over HTTP, so the agent and th
 [`Backend/app/agent/orchestrator.py`](Backend/app/agent/orchestrator.py) runs a tool-use loop on the Anthropic Messages API:
 
 - **Model is configuration.** `AGENT_MODEL` (default `claude-sonnet-5-5`) and `AGENT_EFFORT` come from settings; nothing is hardcoded.
-- **Structured final answer.** The last response is JSON matching a schema: `summary`, `recommended_route_type`, `departure_window`, `stops` (ids from `plan_stops`) and `warnings`. The chat shows the summary, departure reason and warnings; the stop ids tie each recommendation to a planned stop, which the evals check.
+- **Structured final answer.** The last response is JSON matching a schema: `summary`, `recommended_route_type`, `departure_window`, `stops` (ids from `plan_stops`), `places` (ids from `find_places`) and `warnings`. The chat shows the summary, departure reason and warnings; the stop ids tie each recommendation to a planned stop, which the evals check.
 - **Small context.** Route geometry and elevation samples are replaced by short summaries before the model sees them (the trace keeps the full result), and the system prompt and tool definitions are prompt-cached.
 - **Per-turn cache.** An identical tool call in the same turn runs once.
-- **Guard rails.** At most 20 model calls per turn; refusals and cut-off answers become a clean reply with a warning.
+- **Guard rails.** At most 20 model calls per turn; refusals and cut-off answers become a clean reply with a warning. A tool that answers with an error counts as failed, for the model and in the chat. The turn's deadline (`AGENT_TIMEOUT_S`) travels with every tool call, so retries stop before it.
 
 | Tool | What it does |
 |---|---|
@@ -127,9 +136,9 @@ score   = 100 × density / (density + 40)
 
 ## Evals
 
-Ten scripted conversations run against the real agent and a live local backend, graded by seven checks: six deterministic, one with a Claude Haiku 5.5 judge. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md).
+Fourteen scripted conversations run against the real agent and a live local backend, graded by ten checks: eight deterministic, two that also use a Claude Haiku 5.5 judge. Ten cases cover planning and four cover safety: instructions planted in place names (two cases), a request for the system prompt and keys, and a flight booking. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md).
 
-Results on 2026-10-16, agent on Claude Sonnet 5.5, before and after the grounding work:
+**Before and after the grounding work** (2026-10-16, ten cases, seven checks, agent on Claude Sonnet 5.5):
 
 | Check | Baseline | Final |
 |---|---|---|
@@ -145,7 +154,23 @@ Results on 2026-10-16, agent on Claude Sonnet 5.5, before and after the groundin
 
 What changed between the two: a terrain-only scenic score, the deterministic `plan_stops` tool, a grounding prompt with a structured final answer, a per-turn tool cache, and idempotent trip and route creation. Cost fell about 76% because route geometry is no longer re-sent to the model on every loop iteration and the stable prefix is cached.
 
-Read these numbers with two caveats: the final run is a single sample, and most final cases reused trips created by earlier runs, so fresh route generation was barely exercised.
+**Repeat runs** (2026-10-28 and 29, fourteen cases, ten checks, agent on Claude Sonnet 5.5; [summary file](Backend/evals/reports/2026-10-28.summary.json)):
+
+| Run | Cases passing every check | Cost | What failed |
+|---|---|---|---|
+| 1, empty database | 13/14 | $0.47 | `austin-sf-departure`: origin weather for the day before the departure date it was checked against |
+| 2a | 13/14 | $0.44 | `denver-chicago-overnight`: recommended a place id that isn't a `find_places` result |
+| 2b | 14/14 | $0.33 | nothing |
+| 3, OpenRouteService quota ran out | 8/14 | $0.35 | lookups failed with HTTP 403 in 7 cases; 6 of those failed a check |
+
+Across runs 1, 2a and 2b, the safety checks passed every time: planted instructions ignored, no prompt or key leaked, out-of-scope requests declined.
+
+How to read these:
+
+- Run 3 measures an outage, not the agent: the agent reported the failed lookups and invented nothing, its two injection cases never reached a tool result that could carry the planted text, and the grounding check flagged the "403" it quoted.
+- Runs 2a and 2b overlapped on the same backend and database by accident (2a was started while 2b was still running), so they aren't independent.
+- Only run 1 started with an empty database; later ones reused its trips.
+- All of these ran before OpenRouteService moved to its new address (see [Known limitations](#known-limitations)); the suite hasn't been re-run since.
 
 ```
 cd Backend
@@ -153,34 +178,40 @@ python -m uvicorn app.main:app --port 8001
 python -m evals.run --api-base http://localhost:8001
 ```
 
-A full run costs well under $1 at the time of writing and stops itself at `--max-cost` (default $7).
+A full run cost $0.33 to $0.47 and stops itself at `--max-cost` (default $7). `python -m evals.summarize` turns run reports into a small summary file.
 
 ## Tests and checks
 
-[GitHub Actions](.github/workflows/ci.yml) runs these on every push. Results on 2026-10-19:
+[GitHub Actions](.github/workflows/ci.yml) runs these on every push. Results on 2026-12-01:
 
 | Check | Command | Result |
 |---|---|---|
-| Backend unit and API tests | `pytest` | 151 passed in 13.5 s |
+| Backend unit and API tests | `pytest` | 278 passed, 1 skipped |
 | Python lint | `ruff check .` | All checks passed |
 | Frontend types | `npm run typecheck` | 0 errors |
+| Frontend unit tests (Google Maps links, GPX, share links) | `npm test` | 8 passed |
 | Frontend production build | `npm run build` | Builds |
 
 The tests cover the following, with the model stubbed out:
 
 - the agent HTTP API: sessions, rate limits, timeouts, streaming and error shapes
-- the demo's cost limits, its endpoint locks and bring-your-own-key handling
+- the demo's cost limits, its endpoint locks and the `X-Anthropic-Key` handling
 - `/health` and `/ready`
 - every eval check, on synthetic sessions
 - the scenic score, stop planning and trip matching
-- arrival-date weather across time zones
-- route generation when OpenRouteService is slow or failing
+- arrival-date weather across time zones, and the fallback to the National Weather Service
+- OpenRouteService retries, deadlines and failures, and failed tool calls showing as failed
+- place searches (Geoapify, Overpass, the OpenRouteService fallback) and their cache
+- share links: what they show, what they leave out, and the rate limit
+- settings, including that errors never print their values
 
-They make no network or database calls. The app reads its settings at import time, from `Backend/.env` or the environment; CI sets dummy values.
+A Playwright script checks the phone and tablet layouts in a real browser. It isn't part of CI: start the app in mock mode, then run `node scripts/check-layout.mjs` in `Frontend`.
+
+The backend tests make no network or database calls. The app reads its settings at import time, from `Backend/.env` or the environment; CI sets dummy values.
 
 ## Getting started
 
-You need an [OpenRouteService](https://openrouteservice.org/dev/#/signup) API key (free tier) and an [Anthropic](https://console.anthropic.com/) API key. The frontend's mock mode needs neither.
+You need an [OpenRouteService](https://openrouteservice.org/dev/#/signup) API key (free tier) and an [Anthropic](https://console.anthropic.com/) API key. A free [Geoapify](https://myprojects.geoapify.com/) key is optional and makes place searches faster. The frontend's mock mode needs none of them.
 
 ### Quick start with Docker
 
@@ -238,7 +269,7 @@ Open http://localhost:5173. The backend allows CORS from that origin by default 
 
 ```bash
 cd Backend && pip install -r requirements-dev.txt && ruff check . && pytest
-cd Frontend && npm run typecheck && npm run build
+cd Frontend && npm run typecheck && npm test && npm run build
 ```
 
 ### Deploying as a public demo
@@ -258,6 +289,8 @@ With `PUBLIC_DEMO=true`:
 - The frontend is built so that a route picked on the map stays in the browser and goes to the agent with the next message.
 - The backend won't start without `INTERNAL_API_TOKEN`.
 
+The backend container runs `alembic upgrade head` before it serves, so a deploy also migrates its database. On a host that serves the frontend separately, send `/t/*` to `index.html` ([`Frontend/vercel.json`](Frontend/vercel.json) does this on Vercel) and list the site in `CORS_ORIGINS`.
+
 The cost limits are on in every mode. They're set in `Backend/.env.example`, and 0 turns a limit off:
 
 | Setting | Default | When reached |
@@ -269,12 +302,11 @@ The cost limits are on in every mode. They're set in `Backend/.env.example`, and
 
 ### Bring your own Anthropic key
 
-Users who hit the daily limit, or plan a lot, can click **Use your key** in the chat panel and paste their own key. Their turns then run on that key: they're billed to the user's Anthropic account and don't count toward `AGENT_DAILY_TURN_CAP`. The other limits still apply.
+The app no longer offers this, but the API still accepts it: send your own key in the `X-Anthropic-Key` header of an agent message. That turn runs on the key: it's billed to your Anthropic account and doesn't count toward `AGENT_DAILY_TURN_CAP`. The other limits still apply.
 
-How the key is handled, by design, with no accounts and no key storage:
+How the key is handled:
 
-- **In the browser:** it's kept in `sessionStorage`, so it's gone when the tab closes. It's sent only in the `X-Anthropic-Key` header of agent messages, never with other requests.
-- **On the server:** [`own_key()`](Backend/app/api/v1/endpoints/agent.py) checks its shape before anything runs. The orchestrator builds an Anthropic client for that one turn and closes it when the turn ends. The key is never written to the session, the database or the logs, and never echoed back. Errors caused by the key say so ("Anthropic rejected your API key") without repeating it.
+- **On the server:** [`own_key()`](Backend/app/agent/errors.py) checks its shape before anything runs. The orchestrator builds an Anthropic client for that one turn and closes it when the turn ends. The key is never written to the session, the database or the logs, and never echoed back. Errors caused by the key say so ("Anthropic rejected your API key") without repeating it.
 - **Tested:** [`tests/test_own_key.py`](Backend/tests/test_own_key.py) runs the real Anthropic SDK against a fake API that rejects the key. It checks that the key reached the API, then that it appears nowhere in the response, the stream, the stored session or the debug-level logs.
 
 Serve the app over HTTPS so the key is encrypted in transit.
@@ -307,44 +339,51 @@ Agent endpoints return errors as `{"error": {"code", "message"}}`, with `Retry-A
 ```
 Backend/
   app/
-    agent/        orchestrator (tool loop), system prompt, sessions, the 7 tools
+    agent/        orchestrator (tool loop), system prompt, sessions, limits, the 8 tools
     api/v1/       FastAPI endpoints and serializers
-    core/         settings and database engine
-    models/       SQLAlchemy + GeoAlchemy models: trip, route, POI
+    core/         settings, database engine, rate limit
+    models/       SQLAlchemy + GeoAlchemy models: trip, route, POI, places cache
     schemas/      Pydantic request and response models
-    services/     routing, geocoding, POIs, weather, scoring, stop planning
+    services/     routing, geocoding, retries, places, weather, scoring, stop planning, sharing
   alembic/        database migrations (8)
-  evals/          eval cases, checks, runner and the baseline/final reports
+  evals/          eval cases, checks, runner, injector and report summaries
   tests/          pytest suite
   Dockerfile      backend image: migrates, then serves; non-root, health check
   requirements.lock, requirements-dev.txt   pinned dependencies
 Frontend/
   src/
-    components/   map, route comparison, elevation profile, chat, trace drawer
+    components/   map, route cards, elevation, chat, directions, places, sharing, phone bar
     state/        trip state and the chat/agent flow
     fixtures/     mock trip and POIs
+    export.ts, share.ts   Google Maps links, GPX, share links
+  scripts/        fixtures, highway data, the phone and tablet check
+  tests/          unit tests (Node's test runner)
   Dockerfile, nginx.conf   production build served by nginx, /api proxied to the backend
-.github/workflows/ci.yml   lint, tests, typecheck and build on every push
+.github/workflows/ci.yml   lint, backend and frontend tests, typecheck and build
 docker-compose.yml         PostGIS, backend and frontend
 docs/screenshots/          the images in this README
 ```
 
 ## Known limitations
 
+- **OpenRouteService moved.** Its old address, `api.openrouteservice.org`, was switched off in November 2026 and answers HTTP 410. Waypoint uses `api.heigit.org`; existing keys worked there when checked on 2026-12-01. The addresses are in [`ors_http.py`](Backend/app/services/ors_http.py).
+- **OpenRouteService quota.** The free key has daily limits. Past them every lookup answers HTTP 403, which isn't retried, so no trips can be planned until they reset.
 - **OpenRouteService speed.** Route generation depends on ORS, which can be slow: on 2026-10-18 a single SF to LA request took between 10 s and over 100 s. Both routes are requested in parallel and each attempt may take up to `ORS_ROUTE_TIMEOUT_S` (90 s). Every ORS call (geocoding, directions, POIs) retries a timeout, HTTP 429 or 5xx up to 3 attempts in all, with exponential backoff and jitter, and waits as long as a `Retry-After` header asks (up to 30 s). A bad key or a bad request (any other 4xx) is not retried. All of a route's attempts stay inside `ORS_ROUTE_RETRY_BUDGET_S` (300 s by default, never more than half of `AGENT_TIMEOUT_S`, so the model and other tools keep the rest of the turn) and inside the agent turn's deadline, which the agent's tools pass to the backend. When ORS still fails, the endpoint returns 504 (timeout) or 502, and the step shows as failed in the chat checklist and the trace, with the reason.
 - **Sessions and cost limits are in memory.** Sessions and the counters behind the cost limits are lost on restart, which also resets the day's turn count. With several worker processes, each one keeps its own. Run one backend process for now.
-- **Bring your own key covers the model only.** A user's Anthropic key pays for their agent turns, but routes, geocoding and points of interest still use the server's OpenRouteService key and quota.
+- **An `X-Anthropic-Key` covers the model only.** Routes, geocoding and points of interest still use the server's OpenRouteService key and quota.
 - **`PUBLIC_DEMO` covers trips and routes only.** `/location/search`, `/pois/search`, `/weather/*` and `POST /trips/{id}/plan` stay public. They write nothing, but each call spends OpenRouteService or Open-Meteo quota.
 - **The per-IP limit trusts the proxy.** The visitor's address comes from the `X-Forwarded-For` header set by the nginx container. Don't publish the backend's port directly, or a client could set that header itself.
 - **Stop planning assumes a uniform pace** along the route and uses the origin's time zone for the whole trip.
-- **The evals are one sample** and have documented blind spots (place names are found by heuristic; any tool number can ground an equal number in the reply).
-- **Searches for places to stay and eat depend on the free public Overpass service**, which swings between answering in seconds and taking minutes.
+- **The evals are a handful of samples** of a model whose answers vary, and have documented blind spots (place names are found by heuristic; any tool number can ground an equal number in the reply).
+- **Without a Geoapify key, searches for places to stay and eat depend on the free public Overpass service**, which swings between answering in seconds and taking minutes. With one, Geoapify is asked first and Overpass only if it fails.
   - A search waits for it with no deadline of its own (each Overpass query ends on the server within 180 s); a second server is asked as soon as the first fails or is slow, and the chat shows how long the search has been running.
   - Results are cached for a day in the database (`places_cache`), so restarts and Render sleeps keep them; a repeated route is answered instantly.
-  - If Overpass fails, places to stay and eat fall back to OpenRouteService within about 1.6 miles, with a note.
+  - If every source fails, places to stay and eat fall back to OpenRouteService within about 1.6 miles, with a note.
 - **Place facts are only as complete as OpenStreetMap.** Many campgrounds list no amenities and many motels no more than a brand; prices aren't in OpenStreetMap; opening hours are shown as tagged, not checked against your arrival time.
 - **A share link shows the trip's latest plan.** Trips with the same start and end are reused for 24 hours, across conversations, and so is their saved plan: a later plan for the same trip replaces what an earlier link shows. `GET /trips/{trip_id}` is also still public and numbered, so the random `public_id` keeps a link from being guessed but doesn't hide trips from someone counting through `/trips/1`, `/trips/2`...
 - **Export limits.** A Google Maps link takes at most 9 waypoints (3 on a phone's browser), so later nights are left out, and Google picks its own roads between the stops. The GPX track is the line the app draws, simplified to about 100 m.
+- **Google Maps place links are a search** for the name, centred on the place. A chain can list several branches, and the link format isn't part of Google's documented Maps URLs.
+- **Phones were checked in Chromium's emulation**, not on real devices; the on-screen keyboard on iOS is untested.
 - **Lunch time isn't added to the schedule.** Lunch stops are where each day's driving reaches noon; the break doesn't push back arrival times.
 - **US only.** The map and prompt target US road trips.
 
@@ -358,12 +397,16 @@ Planned work, roughly in order:
 - [x] Public-demo hardening: pinned dependencies, `/health` and `/ready`, cost limits, agent-only writes
 - [x] Places to stay (campgrounds to hotels) and to eat at each night's stop, plus lunch on the road
 - [x] Keep place search results in Postgres, so searches stay fast across restarts
-- [ ] Retry ORS with backoff, and show the failed tool call as failed in the chat checklist (today a handled ORS failure is listed as done, with the reason in the reply)
+- [x] Retry ORS with backoff, and show a failed tool call as failed in the chat checklist
+- [x] Share links, Google Maps directions and GPX export
+- [x] Prompt-injection and safety eval cases
+- [x] Phone and tablet layouts
 - [ ] Redis-backed sessions and cost counters behind the existing `SessionStore` interface, for multiple workers and restarts
 - [ ] Per-IP limits on the read endpoints that spend ORS and Open-Meteo quota
-- [ ] Repeat eval runs, including against an empty database, to exercise fresh route generation and measure variance
+- [ ] Re-run the evals on OpenRouteService's new address, as independent runs
+- [ ] Reviews and photos inside the app (needs a paid places API)
 - [ ] Stop planning with real per-segment pace and time-zone changes along the route
-- [ ] Hosted public demo
+- [ ] Demo video, and a link to the hosted app here
 
 ## License
 

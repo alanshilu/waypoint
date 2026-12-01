@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { capabilities } from "../api";
 import { setPrefs, usePrefs } from "../state/prefs";
-import OwnKeyPanel from "./OwnKeyPanel";
 import ServerWaking from "./ServerWaking";
 import TraceDrawer from "./TraceDrawer";
 
 const MOCK = capabilities.replies === "mock";
 
 /**
- * The phone layout's top bar: the name, the Live API / Mock badge (always visible), the guide, and one menu with
- * what the desktop header and footer spread out: "Use your key", the developer view and its tool trace.
+ * The phone layout's top bar: the name, a badge for mock data or a shared trip, the guide, and a menu with the
+ * developer view and its tool trace.
  */
 export default function MobileBar({ onOpenGuide, shared }: { onOpenGuide: () => void; shared: boolean }) {
   const { developerView } = usePrefs();
@@ -35,7 +34,7 @@ export default function MobileBar({ onOpenGuide, shared }: { onOpenGuide: () => 
     <header className="mobile-bar" ref={menu}>
       <div className="mobile-bar-row">
         <span className="brand">Waypoint</span>
-        <span className={MOCK ? "mode-badge mock" : "mode-badge"}>{shared ? "Shared trip" : MOCK ? "Mock data" : "Live API"}</span>
+        {(shared || MOCK) && <span className={MOCK ? "mode-badge mock" : "mode-badge"}>{shared ? "Shared trip" : "Mock data"}</span>}
         <button type="button" className="head-button" aria-label="How to use Waypoint" title="How to use Waypoint" onClick={onOpenGuide}>
           ?
         </button>
@@ -48,11 +47,6 @@ export default function MobileBar({ onOpenGuide, shared }: { onOpenGuide: () => 
       <ServerWaking />
       {open && (
         <div className="mobile-menu" id="mobile-menu">
-          {!MOCK && (
-            <div className="mobile-menu-item mobile-menu-key">
-              <OwnKeyPanel />
-            </div>
-          )}
           <label className="mobile-menu-item">
             <input type="checkbox" checked={developerView} onChange={(event) => setPrefs({ developerView: event.target.checked })} />
             Developer view: tool names, timings and the trace

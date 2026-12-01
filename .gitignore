@@ -24,10 +24,11 @@ backups/
 *.dump
 *.sqlite
 
-# Eval runs: only the named summary reports (baseline.json, final.json) are committed
+# Eval runs: only baseline.json, final.json and *.summary.json are committed
 Backend/evals/reports/*
 !Backend/evals/reports/baseline.json
 !Backend/evals/reports/final.json
+!Backend/evals/reports/*.summary.json
 
 # OS / logs
 *.log
