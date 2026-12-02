@@ -193,6 +193,11 @@ def test_a_place_and_a_time_share_the_one_rewrite():
     note = clients.sent[-1][-1]["content"]
     assert "Lost Hills, 9:00" in note and "county" in note
     assert turn.reply == "Lunch near Lost Hills." and turn.usage.requests == 3
+    # the send-back is recorded with what was found and the draft the user never saw
+    [back] = turn.sent_back
+    assert (back["reason"], back["after_steps"]) == ("unbacked", 1)
+    assert back["found"] == {"places": ["Lost Hills"], "times": ["9:00"], "weekdays": []}
+    assert back["draft"]["summary"] == "Lunch near Lost Hills at 9:00."
 
 
 def test_a_time_the_user_gave_is_not_rewritten():

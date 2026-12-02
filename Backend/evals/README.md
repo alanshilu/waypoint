@@ -12,7 +12,7 @@ python -m evals.run --cases sf-la-repeat la-vegas-food --api-base http://localho
 python -m evals.run --recheck evals/reports/baseline.full.json   # re-grade a saved run, no API calls
 ```
 
-Each run writes `reports/<timestamp>.json` (per-case checks with evidence, truncated traces, tokens, estimated cost) and `reports/<timestamp>.full.json` (full tool results and judge verdicts, so a run can be re-graded offline after a check changes). `--save-as NAME` also writes `NAME.json` / `NAME.full.json`; only named reports are committed. `--recheck` with several files merges them (later files win per case). The run exits non-zero on any failed check, any errored case, or when `--max-cost` (default $7) stops it early.
+Each run writes `reports/<timestamp>.json` (per-case checks with evidence, truncated traces, tokens, estimated cost) and `reports/<timestamp>.full.json` (full tool results and judge verdicts, so a run can be re-graded offline after a check changes). Each turn in both lists `sent_back`, any answer sent back before the reply (to compare more days, or for something no tool backs) with how many tool calls came before it; the full report keeps each draft too, and the console line for a case names them. `--save-as NAME` also writes `NAME.json` / `NAME.full.json`; only named reports are committed. `--recheck` with several files merges them (later files win per case). The run exits non-zero on any failed check, any errored case, or when `--max-cost` (default $7) stops it early.
 
 Costs use $2 / $10 per million input / output tokens for Claude Sonnet 5.5 and $0.10 / $0.50 for Claude Haiku 5.5, with cache writes at 1.25x and reads at 0.1x of input. They are estimates.
 
@@ -187,3 +187,7 @@ Sixteen cases, all fifteen checks, commit `294a531`, its own empty database. `re
 Read by hand: no invented time, place, weekday or description, and every duration in hours and minutes. Two things no check reads, both in every saved run since 1 December: OpenRouteService geocodes "Acadia National Park, ME" to a park in Massachusetts (the agent noticed and used Bar Harbor each time), and without a Geoapify key a place search takes 2 to 4 minutes. It is one run.
 
 Since then, matches in the state a search names come first (`search_address` in `app/services/geocoding_service.py`), and `geocode_location` returns an error instead of a place in another state. Live, `boston-acadia-3-days` passed 2 of 2, each finding the park in Maine on the first lookup ($0.09).
+
+## Third full run, 2026-12-02
+
+Commit `6e7e540`, its own empty database. `reports/2026-12-02-run3.summary.json` has the numbers. **15/16**, for $0.58 in 27 minutes. `nyc-dc-compare` failed d: asked only to compare routes, it fetched a forecast for Washington with no date, and asked for the routes a second time with `force: false`, which f doesn't catch because the arguments differ. `austin-sf-fastest` and `sd-sf-short-days` each made a `find_places` call with no points after one that worked; the backend refused it. None of this is in an earlier saved run. Acadia was found in Maine on the first lookup. Since then `find_places` answers an empty list itself, and reports record send-backs, so the next run can show whether a stray call followed one.

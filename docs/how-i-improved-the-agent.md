@@ -49,9 +49,11 @@ One full run after those fixes, on 2 December, passed **16/16**, with sixteen ca
 
 A second full run that evening, with that fix and fifteen checks, passed **16/16** for $0.57. Asked for the best day, the agent compared Thursday, Friday and Saturday. Reading it found one mistake that comes from a tool, not the agent: the geocoder places Acadia National Park in Massachusetts. The agent noticed in every run and used Bar Harbor, but nothing in the code checked the state. Now matches in the state a search names come first, and the tool won't return a place in another state; the Acadia case then found the park in Maine on the first lookup, twice.
 
+A third full run after that fix passed **15/16**. Asked only to compare two routes, the agent fetched a forecast with no date that it didn't use, and two other cases made an empty place search. None of these had happened before; three runs in a day scored 16, 16 and 15. The empty search is now answered by the tool itself, and the evals record any answer sent back for a rewrite, so the next run can show what led to a stray call.
+
 ## What is still limited
 
-- **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. Two of the October runs overlapped on one database, so they aren't independent. The December runs are, but there are five of them, of three versions of the agent.
+- **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. Two of the October runs overlapped on one database, so they aren't independent. The December runs are, but there are six of them, of four versions of the agent.
 - **The quota run** measures an outage. The agent reported the failures, but its two injection cases tested nothing.
 - **The checks have gaps.** Place names are found by heuristic, and any number in any tool result can ground an equal number in a reply.
 - **Some mistakes have no check:** a claim about daylight, or a weekday with no date beside it.

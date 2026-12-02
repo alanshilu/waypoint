@@ -404,6 +404,17 @@ def test_a_place_search_that_failed_everywhere_is_a_failed_step(monkeypatch):
     assert turn.steps[0].error == f"Place search failed: {note}"
 
 
+def test_a_place_search_with_no_points_is_answered_without_the_backend(monkeypatch):
+    # live, 2026-12-02: twice the agent called find_places with [] right after a search that worked
+    def no_backend(*a, **k):
+        raise AssertionError("the backend was called")
+
+    monkeypatch.setattr(find_places_tool.requests, "post", no_backend)
+    turn, _, tool_result = run_one("find_places", find_places_tool.find_places, {"points": []})
+    assert turn.steps[0].error.startswith("No points were given, so nothing was searched.")
+    assert "Places found earlier in this turn still stand" in tool_result["content"]
+
+
 def test_a_place_search_that_found_some_groups_is_not_failed(monkeypatch):
     body = {"groups": [{"near": "n1", "kind": "stay", "source": "overpass", "places": [{"id": "a"}]},
                        {"near": "n1", "kind": "food", "source": "none", "places": [], "note": "Food search unavailable"}]}

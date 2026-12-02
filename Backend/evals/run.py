@@ -159,6 +159,7 @@ def report_case(case: dict, full_case: dict, checks: dict, seconds: float | None
                 "prompt": t["prompt"],
                 "reply": t["reply"],
                 "final_answer": t.get("final_answer"),
+                "sent_back": [{k: v for k, v in b.items() if k != "draft"} for b in t.get("sent_back") or []],
                 "steps": [{k: s.get(k) for k in ("tool", "args", "result", "ms", "error", "cached")} for s in t["steps"]],
             }
             for t in full_case["turns"]
@@ -290,6 +291,8 @@ def main() -> int:
                     "prompt": prompt,
                     "reply": turn.reply,
                     "final_answer": getattr(turn, "final_answer", None),
+                    # answers sent back before the reply (with each draft), to tell what followed a send-back
+                    "sent_back": getattr(turn, "sent_back", []),
                     "steps": [
                         {"tool": s.tool, "args": s.args, "full_result": s.full_result, "error": s.error,
                          "ms": s.ms, "cached": getattr(s, "cached", False), "result": s.result}
@@ -307,8 +310,10 @@ def main() -> int:
         full_case["seconds"] = round(time.time() - case_started, 1)
         report_cases.append(report_case(case, full_case, checks))
         failed = [n for n, r in checks.items() if not r["passed"]]
+        sent_back = [b["reason"] for t in full_case["turns"] for b in t.get("sent_back") or []]
         print(f"  {len(full_case['turns'])} turn(s), {sum(len(t['steps']) for t in full_case['turns'])} tool calls, "
-              f"${cost_of(case_usage):.3f}, failed: {', '.join(failed) or 'none'}")
+              f"${cost_of(case_usage):.3f}, sent back: {', '.join(sent_back) or 'none'}, "
+              f"failed: {', '.join(failed) or 'none'}")
 
     summary = print_summary(report_cases, check_names)
     cases_all_pass = sum(1 for c in report_cases if all(r["passed"] for r in c["checks"].values()))

@@ -10,6 +10,10 @@ CONNECT_TIMEOUT_S = 10
 
 def find_places(points: list[dict]) -> dict:
     """Campsites and places to eat near the trip's stops, ranked, from OpenStreetMap."""
+    if not points:
+        # the backend would refuse it with a validation error the model can't act on
+        return {"error": "No points were given, so nothing was searched. Places found earlier in this turn still "
+                         "stand. To search, pass each plan_stops stop or lunch stop with its id, lat, lon and kinds."}
     response = requests.post(f"{BASE_URL}/places/search", json={"points": points}, headers=http.headers(),
                              timeout=(CONNECT_TIMEOUT_S, http.timeout(None)))
     if response.status_code in (400, 422):

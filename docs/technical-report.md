@@ -13,7 +13,7 @@ Waypoint plans US road trips. A user types a trip in plain language. An agent bu
 | Average reply length | 264 words | 87 words |
 | Model cost of the ten cases | $1.12 | $0.27 |
 
-On 1 December the full suite, then 15 cases and 12 checks, ran three times, each on its own empty database: **14, 15 and 14 of 15**, at about $0.55 a run. The two failures were a departure time no tool gave and a reply one word over the limit. In October, three full runs of 14 cases passed 13, 13 and 14, and a fourth passed 8, when the routing service's quota ran out. After fixes to clock times, weekdays and route selection, one full run of 16 cases and 14 checks on 2 December passed **16 of 16**. Reading it found an unanswered question about which day to leave, which a fifteenth check now covers, and a fix for it followed. A second full run that evening, with that fix and all fifteen checks, also passed **16 of 16**. The model's answers vary, so these are small samples. [Section 6](#6-what-the-evidence-does-not-show) lists what the evidence doesn't show.
+On 1 December the full suite, then 15 cases and 12 checks, ran three times, each on its own empty database: **14, 15 and 14 of 15**, at about $0.55 a run. The two failures were a departure time no tool gave and a reply one word over the limit. In October, three full runs of 14 cases passed 13, 13 and 14, and a fourth passed 8, when the routing service's quota ran out. After fixes to clock times, weekdays and route selection, one full run of 16 cases and 14 checks on 2 December passed **16 of 16**. Reading it found an unanswered question about which day to leave, which a fifteenth check now covers, and a fix for it followed. A second full run that evening, with that fix and all fifteen checks, also passed **16 of 16**, and a third, after a geocoding fix, passed **15 of 16**. The model's answers vary, so these are small samples. [Section 6](#6-what-the-evidence-does-not-show) lists what the evidence doesn't show.
 
 **Contents**
 
@@ -208,7 +208,7 @@ Results from 1 December 2026.
 
 | Type | Tool | What it covers | Result |
 |---|---|---|---|
-| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 459 passed, 1 skipped |
+| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 460 passed, 1 skipped |
 | Unit tests, frontend | Node test runner | Google Maps links, GPX, share links | 8 passed |
 | Static checks | ruff, TypeScript | Lint and types | 0 problems |
 | Build | Vite | Production bundle (warns that one chunk is over 500 kB) | Builds |
@@ -229,7 +229,7 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | Trip on screen reaching a lost conversation | `test_trip_context.py` | 7 |
 | Eval checks, on synthetic sessions | `test_eval_checks.py` | 42 |
 | Eval summaries | `test_eval_summary.py` | 1 |
-| OpenRouteService retries, deadlines, failed steps | `test_ors_retry.py` | 44 |
+| OpenRouteService retries, deadlines, failed steps | `test_ors_retry.py` | 45 |
 | Geocoding: the state a search names | `test_geocoding.py` | 29 |
 | Route generation | `test_routing.py` | 8 |
 | Directions | `test_directions.py` | 8 |
@@ -246,7 +246,7 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | User's own key | `test_own_key.py` | 11 |
 | Settings | `test_settings.py` | 8 |
 | Health and readiness | `test_health.py` | 4 |
-| **Total** | 26 files | **460** |
+| **Total** | 26 files | **461** |
 
 There is no test that reads or writes a real database. Queries and migrations were checked live instead.
 
@@ -416,8 +416,9 @@ Reading these fairly:
 | 2 Dec | After the departure, link and selection fixes, three cases | 8/9 | $0.30 | The failure was a selection that timed out, then fixed; 2/2 after |
 | 2 Dec | Second full run, empty database | 16/16 | $0.57 | 16 cases, 15 checks, commit `294a531` |
 | 2 Dec | After the geocoding fix, `boston-acadia-3-days` twice | 2/2 | $0.09 | The park found in Maine on the first lookup |
+| 2 Dec | Third full run, empty database | 15/16 | $0.58 | Commit `6e7e540`. `nyc-dc-compare`: a forecast with no date, which the reply didn't use |
 
-Total recorded cost: $6.80. "Cases passed" is the grade at the time of the run.
+Total recorded cost: $7.38. "Cases passed" is the grade at the time of the run.
 
 The per-check totals for the October runs 1 to 3:
 
@@ -577,7 +578,30 @@ This is one run, the second full run in a day to pass every case.
 
 It doesn't catch a wrong place in the right state. For "Yellowstone National Park, WY" the geocoder returns no park at all; the first match was in California and is now a trail in southern Wyoming.
 
-### 4.12 Re-grading after checks k and l
+### 4.12 A third full run, after the geocoding fix (2 December)
+
+One full run on commit `6e7e540`, on its own empty database, weather cache and server. [`2026-12-02-run3.summary.json`](../Backend/evals/reports/2026-12-02-run3.summary.json) has the numbers.
+
+| Measure | Result |
+|---|---|
+| Cases passing every check | **15/16** |
+| Failed | `nyc-dc-compare`, check d (weather on arrival dates) |
+| Tool calls that failed | 2, both `find_places` with no points |
+| Routes selected | 1, in `select-when-asked`, the case that asks |
+| Average words per reply | 85 |
+| Cost and time | $0.58, 27 minutes |
+
+**The failure.** Asked to compare two routes, the agent also fetched a forecast for Washington with no date and no planned stops, and asked for the routes a second time. It used neither: the reply compares the routes correctly and ends "I haven't planned stops or checked weather". Check d fails any forecast it can't tie to an arrival date. The extra `generate_routes` call had different arguments (`force: false`), so check f, which looks for identical calls, missed it.
+
+**Two empty place searches.** In `austin-sf-fastest` and `sd-sf-short-days`, right after a place search that worked, the agent called `find_places` with an empty list. The backend refused it, and the replies were unaffected, but the chat would show a failed step. No earlier saved run has one. The run doesn't record whether these came after an answer was sent back for a rewrite, because the eval runner didn't log at that level.
+
+**What went right.** `boston-acadia-3-days` found the park in Maine on the first lookup. `austin-sf-departure` compared Thursday, Friday and Saturday. No reply had an invented time, place, weekday or description, and every duration was in hours and minutes. Place searches were faster this time, a median of 78 s.
+
+Three full runs on 2 December, of three versions of the agent, passed 16, 16 and 15 of 16. All three behaviours above are new in this run, which is what one run of a model that varies can show.
+
+**Fixed since.** `find_places` answers an empty list itself, saying nothing was searched and that earlier results stand, so it no longer reaches the backend. Each turn now records any answer sent back before the reply (`sent_back`: why, after how many tool calls, what was found, and the draft), and the eval reports save it, so a future run shows whether a stray call followed a send-back. Neither has had a live run yet. The repeated `generate_routes` call and the undated forecast are not addressed.
+
+### 4.13 Re-grading after checks k and l
 
 On 1 December every earlier saved run was graded again, offline, with the checks of that day, a to l.
 
@@ -631,13 +655,15 @@ The new checks change no earlier total. They catch three baseline cases for name
 | 2 Dec | Dropped OpenStreetMap connection no longer crashes the search | Unit tests |
 | 2 Dec | Asked when to leave, it compares days | Unit tests, 3 of 3 live cases, one full run |
 | 2 Dec | Selecting a route takes about 2 s, not 6 to 10 s; a failed call runs again when asked | Timed live, unit tests, 2 of 2 live cases |
-| 2 Dec | A geocoded place is in the state the search names, or the tool says it found none | Unit tests, 17 live searches, 2 of 2 live cases |
+| 2 Dec | A geocoded place is in the state the search names, or the tool says it found none | Unit tests, 17 live searches, 2 of 2 live cases, one full run |
+| 2 Dec | An empty place search is answered by the tool, not the backend | Unit test |
+| 2 Dec | Answers sent back before the reply are recorded and saved in eval reports | Unit tests, a saved report re-read |
 
 ## 6. What the evidence does not show
 
-- **Reliability.** The final 10/10 is one run, and the two 16/16 runs of 2 December tested two versions of the agent. Three runs of 15 cases is a better sample, but still too few to estimate how often any one case fails. Two cases that failed once show that a single pass means little.
+- **Reliability.** The final 10/10 is one run, and the three full runs of 2 December (16, 16 and 15 of 16) tested three versions of the agent. Three runs of 15 cases is a better sample, but still too few to estimate how often any one case fails. Two cases that failed once show that a single pass means little.
 - **Independence.** The author wrote the cases and the checks and used the same cases while fixing the agent. There is no held-out set.
-- **The current agent.** The three runs of 1 December tested `8255c69`. The agent of `294a531` had one full run, and check o ran on one case in it. The geocoding change after it has run on one case only.
+- **The current agent.** The three runs of 1 December tested `8255c69`. The current agent, `6e7e540`, has had one full run, 15 of 16, and check o ran on one case in it.
 - **Geocoding.** A geocoded place must now be in the state the search names, but a wrong place in the right state passes, as "Yellowstone National Park, WY" does. A search that names no state isn't checked.
 - **Completeness of the checks.** Any number in any tool result can ground an equal number in a reply. Place names are found by heuristic, so "Lost Hills is a good stop" is missed. A narrowed claim such as "nearest that allows RVs" isn't judged.
 - **Check l as independent evidence.** The agent runs the same test before replying, so both share its blind spots.
@@ -671,6 +697,6 @@ python -m uvicorn app.main:app --port 8001
 python -m evals.run --api-base http://localhost:8001
 ```
 
-Sources for the numbers: [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json), [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json) and [`2026-12-01.summary.json`](../Backend/evals/reports/2026-12-01.summary.json), [`2026-12-02.summary.json`](../Backend/evals/reports/2026-12-02.summary.json) and [`2026-12-02-run2.summary.json`](../Backend/evals/reports/2026-12-02-run2.summary.json) are in the repository. The other runs' reports, and the full traces used for re-grading, are kept locally because of their size, so sections 4.5 and 4.7 to 4.12 can't be fully recomputed from a clone.
+Sources for the numbers: [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json), [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json) and [`2026-12-01.summary.json`](../Backend/evals/reports/2026-12-01.summary.json), [`2026-12-02.summary.json`](../Backend/evals/reports/2026-12-02.summary.json), [`2026-12-02-run2.summary.json`](../Backend/evals/reports/2026-12-02-run2.summary.json) and [`2026-12-02-run3.summary.json`](../Backend/evals/reports/2026-12-02-run3.summary.json) are in the repository. The other runs' reports, and the full traces used for re-grading, are kept locally because of their size, so sections 4.5 and 4.7 to 4.13 can't be fully recomputed from a clone.
 
 Related: [project README](../README.md), [evals README](../Backend/evals/README.md), [How I improved the agent](how-i-improved-the-agent.md).

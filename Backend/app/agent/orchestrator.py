@@ -88,6 +88,8 @@ class AgentTurn:
     steps: list[Step]
     usage: Usage
     final_answer: dict | None = None
+    # each answer sent back before the user saw one: why, after how many tool calls, and the draft
+    sent_back: list[dict] = field(default_factory=list)
 
 
 class ModelClients(Protocol):
@@ -251,6 +253,7 @@ class Agent:
         rewritten = False
         # a question about when to leave, answered on fewer than MIN_START_DAYS start days: sent back once
         compared = not asks_when_to_leave(user_message)
+        sent_back: list[dict] = []
 
         for model_call in range(MAX_MODEL_CALLS_PER_TURN):
             response = client.beta.messages.create(
@@ -274,7 +277,7 @@ class Agent:
             if response.stop_reason == "refusal":
                 category = getattr(response.stop_details, "category", None) if response.stop_details else None
                 answer = refusal_answer(category)
-                return AgentTurn(render_reply(answer), messages, steps, usage, answer)
+                return AgentTurn(render_reply(answer), messages, steps, usage, answer, sent_back)
 
             if response.stop_reason != "tool_use":
                 text = "".join(block.text for block in response.content if block.type == "text")
@@ -283,6 +286,8 @@ class Agent:
                 if not compared and len(days) < MIN_START_DAYS and model_call + 1 < MAX_MODEL_CALLS_PER_TURN:
                     compared = True
                     log.info("Asked when to leave, answered on %d start day(s): asking for more", len(days))
+                    sent_back.append({"reason": "compare_days", "after_steps": len(steps), "start_days": days,
+                                      "draft": answer})
                     messages.append({"role": "user", "content": compare_note(days)})
                     continue
                 found = unbacked(answer, messages)
@@ -290,11 +295,13 @@ class Agent:
                     # once: a second answer is shown as it is
                     rewritten = True
                     log.info("Answer has something no tool backs, asking for a rewrite: %s", found)
+                    sent_back.append({"reason": "unbacked", "after_steps": len(steps), "found": found._asdict(),
+                                      "draft": answer})
                     messages.append({"role": "user", "content": rewrite_note(found)})
                     continue
                 if any(found):
                     log.warning("Answer still has something no tool backs: %s", found)
-                return AgentTurn(render_reply(answer), messages, steps, usage, answer)
+                return AgentTurn(render_reply(answer), messages, steps, usage, answer, sent_back)
 
             tool_results = []
             for block in response.content:
@@ -347,13 +354,3 @@ def run_agent_turn(conversation_history: list, user_message: str,
                    on_event: Callable[[dict], None] | None = None, api_key: str | None = None) -> AgentTurn:
     """Agent.run with the app's agent (for scripts and the evals)."""
     return get_agent().run(conversation_history, user_message, on_event, api_key)
-
-
-if __name__ == "__main__":
-    turn = run_agent_turn([], "I want the fastest route from Austin, TX to San Francisco, CA. Also select the fastest route and give me any POIs along the way.Also tell what would be the best time to leave and what is the weather like in Austin, TX and San Francisco, CA.")
-    print(turn.reply)
-    print(json.dumps(turn.final_answer, indent=2))
-    print()
-    for step in turn.steps:
-        print(f"{step.tool:24} {step.ms:>6} ms  {'cached ' if step.cached else ''}{step.error or ''}")
-    print(turn.usage.to_dict())

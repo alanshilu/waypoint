@@ -88,6 +88,10 @@ def test_one_start_day_is_sent_back_once_to_plan_more():
     note = sent[2][-1]["content"]
     assert note.startswith(APP_CHECK) and "one start day (2026-12-03)" in note
     assert turn.reply == "Leave Friday." and len(turn.steps) == 3
+    # recorded, so a report can show what the agent did after being sent back
+    [back] = turn.sent_back
+    assert (back["reason"], back["after_steps"], back["start_days"]) == ("compare_days", 1, ["2026-12-03"])
+    assert back["draft"]["summary"] == "Leave Thursday."
 
 
 def test_only_once():
@@ -100,4 +104,4 @@ def test_two_days_or_another_question_is_not_sent_back():
                   answer("Friday."))
     assert turn.usage.requests == 3
     turn, _ = run("SF to LA tomorrow at 8", plan_call("2026-12-03T08:00"), answer("Ok."))
-    assert turn.usage.requests == 2
+    assert turn.usage.requests == 2 and turn.sent_back == []
