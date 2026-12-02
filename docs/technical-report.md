@@ -13,7 +13,7 @@ Waypoint plans US road trips. A user types a trip in plain language. An agent bu
 | Average reply length | 264 words | 87 words |
 | Model cost of the ten cases | $1.12 | $0.27 |
 
-On 1 December the full suite, then 15 cases and 12 checks, ran three times, each on its own empty database: **14, 15 and 14 of 15**, at about $0.55 a run. The two failures were a departure time no tool gave and a reply one word over the limit. In October, three full runs of 14 cases passed 13, 13 and 14, and a fourth passed 8, when the routing service's quota ran out. The model's answers vary, so these are small samples. [Section 6](#6-what-the-evidence-does-not-show) lists what the evidence doesn't show.
+On 1 December the full suite, then 15 cases and 12 checks, ran three times, each on its own empty database: **14, 15 and 14 of 15**, at about $0.55 a run. The two failures were a departure time no tool gave and a reply one word over the limit. In October, three full runs of 14 cases passed 13, 13 and 14, and a fourth passed 8, when the routing service's quota ran out. After fixes to clock times, weekdays and route selection, one full run of 16 cases and 14 checks on 2 December passed **16 of 16**. The model's answers vary, so these are small samples. [Section 6](#6-what-the-evidence-does-not-show) lists what the evidence doesn't show.
 
 **Contents**
 
@@ -404,8 +404,9 @@ Reading these fairly:
 | 1 Dec | Full run 3, empty database | 14/15 | $0.55 | `boston-acadia-3-days`: 150 words, and the limit is under 150 |
 | 1-2 Dec | After the 9:00 fix, four cases | 6/6 | $0.23 | The scenic case three times, the others once |
 | 2 Dec | After the selection, weekday and crash fixes, three cases | 7/7 | $0.19 | The scenic case three times, the others twice |
+| 2 Dec | Full run after the fixes, empty database | 16/16 | $0.57 | 16 cases, 14 checks |
 
-Total recorded cost: $5.28. "Cases passed" is the grade at the time of the run.
+Total recorded cost: $5.84. "Cases passed" is the grade at the time of the run.
 
 The per-check totals for the October runs 1 to 3:
 
@@ -492,7 +493,28 @@ Six cases are too few to show that the mistake is gone. The reports don't record
 
 The place search crash can't be triggered on demand, so it is covered by unit tests only. Most weekdays in the live replies had no date beside them, which check m doesn't read. The baseline's one passing case is `sf-la-repeat`, so with check n the baseline would be 0 of 10. The tables above keep 1 of 10, the grade at the time.
 
-### 4.9 Re-grading after checks k and l
+### 4.9 A full run after the fixes (2 December)
+
+One full run on commit `f62542f`, which has every fix in sections 4.7 and 4.8, on its own empty database, weather cache and server. [`2026-12-02.summary.json`](../Backend/evals/reports/2026-12-02.summary.json) has the numbers.
+
+| Measure | Result |
+|---|---|
+| Cases passing every check | **16/16** |
+| Each check | Passed in every case it ran on, from a. numbers (14/14) to n. selection (14/14) |
+| Tool calls that failed | 0 |
+| Routes selected | 1, in `select-when-asked`, the case that asks; none refused |
+| Average words per reply | 86 |
+| Cost and time | $0.57, 43 minutes |
+
+Reading every reply found no invented time, wrong weekday or daylight claim. It found three things the checks don't judge:
+
+- **`austin-sf-departure` didn't compare days.** Asked for the best day to leave this week, it planned one Thursday start and said it hadn't compared others. It was honest, but it didn't answer the question. In earlier runs it compared three days.
+- **A place name grounded by a link.** The Boston reply says lodging is "in the Belfast area". Belfast appears in what the tools returned only inside a restaurant's web address, which is enough for check l.
+- **Small slips of style.** "Bar Harbor, the gateway town" is a description no tool gave, and one reply gave a duration as "21498 seconds".
+
+This is one run. On 1 December, run 2 passed every case and run 3 of the same agent failed one.
+
+### 4.10 Re-grading after checks k and l
 
 On 1 December every earlier saved run was graded again, offline, with the checks of that day, a to l.
 
@@ -547,20 +569,20 @@ The new checks change no earlier total. They catch three baseline cases for name
 
 ## 6. What the evidence does not show
 
-- **Reliability.** The final 10/10 is one run. Three runs of 15 cases is a better sample, but still too few to estimate how often any one case fails. Two cases that failed once show that a single pass means little.
+- **Reliability.** The final 10/10 and the 16/16 after the fixes are one run each. Three runs of 15 cases is a better sample, but still too few to estimate how often any one case fails. Two cases that failed once show that a single pass means little.
 - **Independence.** The author wrote the cases and the checks and used the same cases while fixing the agent. There is no held-out set.
-- **Agents after `8255c69`.** The three December runs tested that commit. The fixes of 2 December changed the prompt, the tool results and the loop after them, and have run on a few cases only, so the full suite hasn't tested them.
+- **The current agent.** The three runs of 1 December tested `8255c69`. The agent after the fixes, `f62542f`, has had one full run.
 - **Completeness of the checks.** Any number in any tool result can ground an equal number in a reply. Place names are found by heuristic, so "Lost Hills is a good stop" is missed. A narrowed claim such as "nearest that allows RVs" isn't judged.
 - **Check l as independent evidence.** The agent runs the same test before replying, so both share its blind spots.
 - **Selecting a route.** Whether the user asked is read from their words, so an unusual wording can be refused; the agent can then offer, and a "yes" goes through. One case tests that a route is selected when asked, with one wording.
 - **Weekdays and daylight.** A weekday with no date beside it isn't checked. No check reads daylight claims.
-- **Quality of advice.** The evals test whether claims are backed and concise, not whether the trip is a good one.
+- **Quality of advice.** The evals test whether claims are backed and concise, not whether the trip is a good one. In the run after the fixes, asked for the best day to leave, the agent checked one day; every check passed.
 - **Safety in depth.** Four cases with one planted text are a smoke test, not a red team.
 - **Scale.** There was no load test, and the backend is built to run as one process.
 - **Real devices.** Phone layouts were checked in Chromium's emulation only.
 - **Outside data.** OpenStreetMap facts can be missing or old. Stop planning assumes a steady pace and the origin's time zone.
 
-The next steps that would add the most evidence: a held-out set of cases, a full run of the current agent, and repeat runs after each change to the agent.
+The next steps that would add the most evidence: a held-out set of cases, more full runs of the current agent, a check that a question about which day to leave compares days, and repeat runs after each change to the agent.
 
 ## 7. Reproducing the results
 
@@ -582,6 +604,6 @@ python -m uvicorn app.main:app --port 8001
 python -m evals.run --api-base http://localhost:8001
 ```
 
-Sources for the numbers: [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json), [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json) and [`2026-12-01.summary.json`](../Backend/evals/reports/2026-12-01.summary.json) are in the repository. The other runs' reports, and the full traces used for re-grading, are kept locally because of their size, so sections 4.5 and 4.7 to 4.9 can't be fully recomputed from a clone.
+Sources for the numbers: [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json), [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json) and [`2026-12-01.summary.json`](../Backend/evals/reports/2026-12-01.summary.json) are in the repository. The other runs' reports, and the full traces used for re-grading, are kept locally because of their size, so sections 4.5 and 4.7 to 4.10 can't be fully recomputed from a clone.
 
 Related: [project README](../README.md), [evals README](../Backend/evals/README.md), [How I improved the agent](how-i-improved-the-agent.md).

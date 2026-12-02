@@ -167,4 +167,10 @@ Check a had taken the UTC offset of `08:00-05:00` as a clock time. It no longer 
 
 ## Weekdays and unasked selection, 2026-12-02
 
-Three replies to `austin-sf-departure` gave a wrong weekday for a date. Tool results now carry each date's weekday, and a wrong one gets the same rewrite. Once in the scenic case the agent selected a route it was only asked to plan; `select_route` is now refused unless the user's own words ask for it (`app/agent/selection.py`). Over the saved runs m flags those three replies, and n flags that case and `sf-la-repeat` in the baseline, which is the baseline's one passing case: with n it would be 0/10. Live, the scenic case passed 3 of 3 (one refusal), `austin-sf-departure` 2 of 2 and the new `select-when-asked` 2 of 2 ($0.19). That isn't a full run.
+Three replies to `austin-sf-departure` gave a wrong weekday for a date. Tool results now carry each date's weekday, and a wrong one gets the same rewrite. Once in the scenic case the agent selected a route it was only asked to plan; `select_route` is now refused unless the user's own words ask for it (`app/agent/selection.py`). Over the saved runs m flags those three replies, and n flags that case and `sf-la-repeat` in the baseline, which is the baseline's one passing case: with n it would be 0/10. Live, the scenic case passed 3 of 3 (one refusal), `austin-sf-departure` 2 of 2 and the new `select-when-asked` 2 of 2 ($0.19).
+
+## Full run after the fixes, 2026-12-02
+
+Sixteen cases, fourteen checks, commit `f62542f`, its own empty database. `reports/2026-12-02.summary.json` has the numbers. **16/16** passed every check, with no failed tool call, for $0.57 in 43 minutes. The one route selected was in `select-when-asked`.
+
+Read by hand: no invented time, wrong weekday or daylight claim. Asked for the best day to leave this week, `austin-sf-departure` checked only one day (it said so). The Boston reply's "Belfast area" is grounded only by a restaurant's web address. None of the checks judges either. It is one run.

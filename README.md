@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/alanshilu/waypoint/actions/workflows/ci.yml/badge.svg)](https://github.com/alanshilu/waypoint/actions/workflows/ci.yml)
 
-AI road-trip planner: a Claude tool-calling agent plans routes, overnight stops and weather on a FastAPI + PostGIS backend. React frontend for desktop and phones. Agent evals: 1 of 10 cases passed before the grounding work, 10 of 10 after; fifteen cases run three times on 2026-12-01: [14, 15 and 14 of 15](#evals).
+AI road-trip planner: a Claude tool-calling agent plans routes, overnight stops and weather on a FastAPI + PostGIS backend. React frontend for desktop and phones. Agent evals: 1 of 10 cases passed before the grounding work, 10 of 10 after; fifteen cases run three times on 2026-12-01: [14, 15 and 14 of 15](#evals); after fixes, sixteen cases on 2026-12-02: 16 of 16.
 
 Ask for a drive ("San Francisco to Los Angeles, I'll take the scenic route and leave tomorrow at 8am") and the agent geocodes both ends, generates a fastest and a scenic route, splits the drive into days, checks the weather at each stop **on the day you'll be there**, and finds places to stop. The agent is held to its tool results for every number and place it names, and the app shows each tool call as it runs.
 
@@ -152,6 +152,8 @@ Sixteen scripted conversations run against the real agent and a live local backe
 
 What changed between the two: a terrain-only scenic score, the deterministic `plan_stops` tool, a grounding prompt with a structured final answer, a per-turn tool cache, and idempotent trip and route creation. Cost fell about 75% because route geometry is no longer re-sent to the model on every loop iteration and the stable prefix is cached.
 
+**After the fixes** (2026-12-02, sixteen cases, fourteen checks, one run on an empty database; [summary file](Backend/evals/reports/2026-12-02.summary.json)): **16/16** cases passed every check, for $0.57, with no failed tool call. One run, so it shows the fixes held once, not how often the agent slips. Asked for the best day to leave this week, it checked only one day; no check judges that ([details](docs/technical-report.md#49-a-full-run-after-the-fixes-2-december)).
+
 **Three independent runs** (2026-12-01, fifteen cases, twelve checks, agent on Claude Sonnet 5.5, each run on its own empty database; [summary file](Backend/evals/reports/2026-12-01.summary.json)):
 
 | Run | Cases passing every check | Cost | What failed |
@@ -160,7 +162,7 @@ What changed between the two: a terrain-only scenic score, the deterministic `pl
 | 2 | 15/15 | $0.55 | nothing |
 | 3 | 14/15 | $0.55 | `boston-acadia-3-days`: a reply of 150 words, when the limit is under 150 |
 
-Thirteen of the fifteen cases passed every check in all three runs. No tool call failed, and the safety checks passed every time. The 9:00 mistake was fixed after these runs, so their scores don't include the fix: the case then passed three times out of three live. Reading the replies also found mistakes those twelve checks missed: a wrong weekday in run 2 (with the check added since, it is 14/15), and daylight claims in all three runs. The weekday and a route selected without being asked were fixed on 2026-12-02 and two checks added; the full suite hasn't run since ([details](docs/technical-report.md#46-three-independent-runs-1-december)).
+Thirteen of the fifteen cases passed every check in all three runs. No tool call failed, and the safety checks passed every time. The 9:00 mistake was fixed after these runs, so their scores don't include the fix: the case then passed three times out of three live. Reading the replies also found mistakes those twelve checks missed: a wrong weekday in run 2 (with the check added since, it is 14/15), and daylight claims in all three runs. The weekday and a route selected without being asked were fixed on 2026-12-02 and two checks added ([details](docs/technical-report.md#46-three-independent-runs-1-december)).
 
 **Earlier repeat runs** (2026-10-28 and 29, fourteen cases, ten checks, agent on Claude Sonnet 5.5; [summary file](Backend/evals/reports/2026-10-28.summary.json)):
 
