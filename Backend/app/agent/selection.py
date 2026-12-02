@@ -67,6 +67,6 @@ def asked_to_select(messages: list) -> bool:
     return False
 
 
-def refuse_unasked_selection(messages: list) -> str | None:
+def refuse_unasked_selection(messages: list, args: dict | None = None) -> str | None:
     """Why select_route must not run now, or None: a guard for the agent (orchestrator.py)."""
     return None if asked_to_select(messages) else REFUSED

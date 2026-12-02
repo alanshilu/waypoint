@@ -645,8 +645,12 @@ def poi_coords_grounded(session: Session) -> CheckResult:
 # ---------------------------------------------------------------------------
 
 
-def _canonical(args: dict) -> str:
-    return json.dumps(args, sort_keys=True, default=str)
+def _canonical(tool: str, args: dict) -> str:
+    """args as the tool sees them: one set to the tool's default (generate_routes' force=False) is left out."""
+    from app.agent.call_args import without_defaults
+    from app.agent.tools import TOOL_FUNCTIONS
+
+    return json.dumps(without_defaults(TOOL_FUNCTIONS.get(tool), args), sort_keys=True, default=str)
 
 
 def no_duplicate_work(session: Session) -> CheckResult:
@@ -655,7 +659,7 @@ def no_duplicate_work(session: Session) -> CheckResult:
     for i, turn in enumerate(session.turns):
         seen: dict[tuple, int] = {}
         for s in executed(turn.steps):
-            key = (s.tool, _canonical(s.args))
+            key = (s.tool, _canonical(s.tool, s.args))
             seen[key] = seen.get(key, 0) + 1
             if seen[key] == 2:
                 evidence.append(f"turn {i + 1}: {s.tool} executed twice with identical args {s.args}")

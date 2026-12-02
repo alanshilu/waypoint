@@ -146,7 +146,7 @@ Fifteen cases, twelve checks, Claude Sonnet 5.5, OpenRouteService's new address,
 |---|---|---|---|
 | 1 | 14/15 | $0.53 | `seattle-portland-scenic` failed a: "Leaving by 9:00 still gets you to Portland before dark", and no tool gave 9:00 |
 | 2 | 15/15 | $0.55 | |
-| 3 | 14/15 | $0.55 | `boston-acadia-3-days` failed g at exactly 150 words; the judge passed it, miscounting 142 |
+| 3 | 14/15 | $0.55 | `boston-acadia-3-days` failed g at exactly 150 words; the judge passed it, miscounting 142. With today's f, `sf-la-nearest` also fails (routes asked for twice): 13/15 |
 
 Both failures are real. No tool call failed, and both injection cases reached a result that carried the planted text in every run. The runs took 36, 42 and 45 minutes.
 
@@ -191,3 +191,7 @@ Since then, matches in the state a search names come first (`search_address` in 
 ## Third full run, 2026-12-02
 
 Commit `6e7e540`, its own empty database. `reports/2026-12-02-run3.summary.json` has the numbers. **15/16**, for $0.58 in 27 minutes. `nyc-dc-compare` failed d: asked only to compare routes, it fetched a forecast for Washington with no date, and asked for the routes a second time with `force: false`, which f doesn't catch because the arguments differ. `austin-sf-fastest` and `sd-sf-short-days` each made a `find_places` call with no points after one that worked; the backend refused it. None of this is in an earlier saved run. Acadia was found in Maine on the first lookup. Since then `find_places` answers an empty list itself, and reports record send-backs, so the next run can show whether a stray call followed one.
+
+## Weather, repeats and a junk trip, 2026-12-03
+
+`get_weather_forecast` needs a date and runs only after a `plan_stops` call has succeeded. f now treats an argument equal to the tool's default as left out (`app/agent/call_args.py`), so `generate_routes` with `force: false` repeats one without; re-grading every saved run, that flags only run 3's `nyc-dc-compare` and `sf-la-nearest` in run 3 of 1 December. Live, `nyc-dc-compare`, `denver-chicago-overnight` and `austin-sf-fastest` passed 3 of 3 ($0.14), but `nyc-dc-compare` created a trip from 0,0 after finishing its answer. `create_trip` now needs both ends to be geocoded or in the app context (`app/agent/endpoints.py`). `nyc-dc-compare`, `boston-acadia-3-days` and `sf-la-repeat` then passed 3 of 3 ($0.11).

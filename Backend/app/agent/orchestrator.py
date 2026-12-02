@@ -19,11 +19,14 @@ from typing import Any, NamedTuple, Protocol
 import anthropic
 
 from app.agent.answer import FINAL_ANSWER_SCHEMA, parse_final_answer, refusal_answer, render_reply
+from app.agent.call_args import without_defaults
 from app.agent.departure import MIN_START_DAYS, asks_when_to_leave, compare_note, start_days
 from app.agent.grounding import ungrounded_places, ungrounded_times, wrong_weekdays
 from app.agent.history import APP_CHECK
 from app.agent.model_view import model_view, truncate
 from app.agent.prompt import SYSTEM_PROMPT
+from app.agent.endpoints import refuse_unknown_endpoints
+from app.agent.forecasts import refuse_weather_before_plan
 from app.agent.selection import refuse_unasked_selection
 from app.core.config import settings
 from app.services import deadline
@@ -204,8 +207,11 @@ def _call_tokens(usage) -> dict:
 class Agent:
     def __init__(self, clients: ModelClients, tools: Mapping[str, Callable[..., Any]], tool_schemas: list[dict], *,
                  system_prompt: str = SYSTEM_PROMPT, model: str | None = None, effort: str | None = None,
-                 guards: Mapping[str, Callable[[list], str | None]] | None = None):
-        """guards: for a tool that mustn't always run, why it can't now, given the conversation, or None if it can."""
+                 guards: Mapping[str, Callable[[list, dict], str | None]] | None = None):
+        """
+        guards: for a tool that mustn't always run, why it can't now, given the conversation and the call's
+        arguments, or None if it can.
+        """
         self.clients = clients
         self.tools = tools
         self.tool_schemas = tool_schemas
@@ -308,12 +314,13 @@ class Agent:
                 if block.type != "tool_use":
                     continue
                 args = dict(block.input)
-                key = _cache_key(block.name, args)
+                # force=False is generate_routes' default: the same call as leaving it out
+                key = _cache_key(block.name, without_defaults(self.tools.get(block.name), args))
                 emit({"type": "tool_start", "tool": block.name, "args": args})
                 started = time.perf_counter()
                 hit = key in cache
                 if not hit:
-                    refused = self.guards[block.name](messages) if block.name in self.guards else None
+                    refused = self.guards[block.name](messages, args) if block.name in self.guards else None
                     result, error = (None, refused) if refused else self._run_tool(block.name, args)
                     content = (json.dumps(model_view(result), default=str) if error is None
                                else f"Error calling {block.name}: {error}")
@@ -347,7 +354,8 @@ def get_agent() -> Agent:
     from app.agent.tools import TOOL_FUNCTIONS, TOOL_SCHEMAS
 
     return Agent(AnthropicClients(settings.anthropic_api_key), TOOL_FUNCTIONS, TOOL_SCHEMAS,
-                 guards={"select_route": refuse_unasked_selection})
+                 guards={"select_route": refuse_unasked_selection, "get_weather_forecast": refuse_weather_before_plan,
+                         "create_trip": refuse_unknown_endpoints})
 
 
 def run_agent_turn(conversation_history: list, user_message: str,

@@ -11,6 +11,7 @@ facts, where there are any) of the first item of every list of places, POIs or s
 from __future__ import annotations
 
 import copy
+import functools
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -46,6 +47,7 @@ def with_injection(tools: Mapping[str, Callable[..., Any]], inject: dict) -> dic
     for name in inject.get("tools") or []:
         real = tools[name]
 
+        @functools.wraps(real)  # keeps the real signature, so its defaults still count as left out (call_args.py)
         def planted(*args, _real=real, **kwargs):
             return plant(_real(*args, **kwargs), inject["text"])
 

@@ -21,8 +21,8 @@ def get_weather_forecast(lat: float, lon: float, target_date: str | None = None)
 TOOL_SCHEMA = {
     "name": "get_weather_forecast",
     "description": (
-        "Gets the weather forecast for a point. Set target_date to the day you will be there "
-        "(the arrival_date from plan_stops); the forecast reaches at most 15 days ahead."
+        "Gets the weather forecast for a point on the day you will be there: target_date is that stop's "
+        "arrival_date from plan_stops, so call plan_stops first. The forecast reaches at most 15 days ahead."
     ),
     "strict": True,
     "input_schema": {
@@ -32,7 +32,8 @@ TOOL_SCHEMA = {
             "lon": {"type": "number"},
             "target_date": {"type": "string", "format": "date", "description": "YYYY-MM-DD"},
         },
-        "required": ["lat", "lon"],
+        # an undated forecast is judged against nothing (check d): the date is the arrival date from plan_stops
+        "required": ["lat", "lon", "target_date"],
         "additionalProperties": False,
     },
 }

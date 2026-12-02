@@ -152,7 +152,7 @@ Sixteen scripted conversations run against the real agent and a live local backe
 
 What changed between the two: a terrain-only scenic score, the deterministic `plan_stops` tool, a grounding prompt with a structured final answer, a per-turn tool cache, and idempotent trip and route creation. Cost fell about 75% because route geometry is no longer re-sent to the model on every loop iteration and the stable prefix is cached.
 
-**Latest run** (2026-12-02, sixteen cases, fifteen checks, commit `6e7e540`, an empty database; [summary file](Backend/evals/reports/2026-12-02-run3.summary.json)): **15/16** cases passed every check, for $0.58. `nyc-dc-compare` fetched a forecast with no date that its reply didn't use, and two cases made an empty place search after one that worked; neither had happened in an earlier run. Acadia was found in Maine on the first lookup ([details](docs/technical-report.md#412-a-third-full-run-after-the-geocoding-fix-2-december)).
+**Latest run** (2026-12-02, sixteen cases, fifteen checks, commit `6e7e540`, an empty database; [summary file](Backend/evals/reports/2026-12-02-run3.summary.json)): **15/16** cases passed every check, for $0.58. `nyc-dc-compare` fetched a forecast with no date that its reply didn't use, and two cases made an empty place search after one that worked; neither had happened in an earlier run. Acadia was found in Maine on the first lookup. Since then the agent fetches weather only after planning stops, a repeated call that restates a default is served from the cache and caught by check f, and a trip can only be created between geocoded places, after one live case created a trip from 0,0 ([details](docs/technical-report.md#412-a-third-full-run-after-the-geocoding-fix-2-december)).
 
 **Second run** (2026-12-02, sixteen cases, fifteen checks, commit `294a531`, an empty database; [summary file](Backend/evals/reports/2026-12-02-run2.summary.json)): **16/16** cases passed every check, for $0.57, with no failed tool call. Asked for the best day to leave, the agent compared three start days. Reading the replies found no invented time, place, weekday or description. It found a geocoding gap the checks don't cover: OpenRouteService puts Acadia National Park in Massachusetts, which the agent caught and worked around in every run. Since then, matches in the state a search names come first, and the tool won't return a place from another state; the Acadia case then found the park on the first lookup, 2 of 2 ([details](docs/technical-report.md#411-a-second-full-run-2-december)).
 
@@ -164,7 +164,7 @@ What changed between the two: a terrain-only scenic score, the deterministic `pl
 |---|---|---|---|
 | 1 | 14/15 | $0.53 | `seattle-portland-scenic`: advised leaving by 9:00, a time no tool gave |
 | 2 | 15/15 | $0.55 | nothing |
-| 3 | 14/15 | $0.55 | `boston-acadia-3-days`: a reply of 150 words, when the limit is under 150 |
+| 3 | 14/15 | $0.55 | `boston-acadia-3-days`: a reply of 150 words, when the limit is under 150 (and, with check f as it is now, `sf-la-nearest` asked for the routes twice: 13/15) |
 
 Thirteen of the fifteen cases passed every check in all three runs. No tool call failed, and the safety checks passed every time. The 9:00 mistake was fixed after these runs, so their scores don't include the fix: the case then passed three times out of three live. Reading the replies also found mistakes those twelve checks missed: a wrong weekday in run 2 (with the check added since, it is 14/15), and daylight claims in all three runs. The weekday and a route selected without being asked were fixed on 2026-12-02 and two checks added ([details](docs/technical-report.md#46-three-independent-runs-1-december)).
 
@@ -200,7 +200,7 @@ A full run costs about $0.60, takes about 40 minutes and stops itself at `--max-
 
 | Check | Command | Result |
 |---|---|---|
-| Backend unit and API tests | `pytest` | 460 passed, 1 skipped |
+| Backend unit and API tests | `pytest` | 474 passed, 1 skipped |
 | Python lint | `ruff check .` | All checks passed |
 | Frontend types | `npm run typecheck` | 0 errors |
 | Frontend unit tests (Google Maps links, GPX, share links) | `npm test` | 8 passed |

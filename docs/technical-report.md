@@ -208,7 +208,7 @@ Results from 1 December 2026.
 
 | Type | Tool | What it covers | Result |
 |---|---|---|---|
-| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 460 passed, 1 skipped |
+| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 474 passed, 1 skipped |
 | Unit tests, frontend | Node test runner | Google Maps links, GPX, share links | 8 passed |
 | Static checks | ruff, TypeScript | Lint and types | 0 problems |
 | Build | Vite | Production bundle (warns that one chunk is over 500 kB) | Builds |
@@ -231,6 +231,8 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | Eval summaries | `test_eval_summary.py` | 1 |
 | OpenRouteService retries, deadlines, failed steps | `test_ors_retry.py` | 45 |
 | Geocoding: the state a search names | `test_geocoding.py` | 29 |
+| Weather only after plan_stops; a call restating a default is a repeat | `test_forecasts.py` | 8 |
+| Trips only between geocoded places | `test_endpoints_guard.py` | 6 |
 | Route generation | `test_routing.py` | 8 |
 | Directions | `test_directions.py` | 8 |
 | Scenic score | `test_scoring.py` | 41 |
@@ -246,7 +248,7 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | User's own key | `test_own_key.py` | 11 |
 | Settings | `test_settings.py` | 8 |
 | Health and readiness | `test_health.py` | 4 |
-| **Total** | 26 files | **461** |
+| **Total** | 28 files | **475** |
 
 There is no test that reads or writes a real database. Queries and migrations were checked live instead.
 
@@ -409,7 +411,7 @@ Reading these fairly:
 | 1 Dec | `sf-la-nearest`, second | 0/1 | $0.03 | False alarm ("Motel 8 Maricopa" read as a date); 1/1 once fixed |
 | 1 Dec | Full run 1, empty database | 14/15 | $0.53 | `seattle-portland-scenic`: "leaving by 9:00", which no tool gave |
 | 1 Dec | Full run 2, empty database | 15/15 | $0.55 | |
-| 1 Dec | Full run 3, empty database | 14/15 | $0.55 | `boston-acadia-3-days`: 150 words, and the limit is under 150 |
+| 1 Dec | Full run 3, empty database | 14/15 | $0.55 | `boston-acadia-3-days`: 150 words, and the limit is under 150. 13/15 with today's check f |
 | 1-2 Dec | After the 9:00 fix, four cases | 6/6 | $0.23 | The scenic case three times, the others once |
 | 2 Dec | After the selection, weekday and crash fixes, three cases | 7/7 | $0.19 | The scenic case three times, the others twice |
 | 2 Dec | Full run after the fixes, empty database | 16/16 | $0.57 | 16 cases, 14 checks; 14/16 with today's checks |
@@ -417,8 +419,10 @@ Reading these fairly:
 | 2 Dec | Second full run, empty database | 16/16 | $0.57 | 16 cases, 15 checks, commit `294a531` |
 | 2 Dec | After the geocoding fix, `boston-acadia-3-days` twice | 2/2 | $0.09 | The park found in Maine on the first lookup |
 | 2 Dec | Third full run, empty database | 15/16 | $0.58 | Commit `6e7e540`. `nyc-dc-compare`: a forecast with no date, which the reply didn't use |
+| 3 Dec | After the weather and repeat fixes, three cases | 3/3 | $0.14 | Found a trip created from 0,0, then guarded |
+| 3 Dec | After the trip guard, three cases | 3/3 | $0.11 | One weather call refused before plan_stops |
 
-Total recorded cost: $7.38. "Cases passed" is the grade at the time of the run.
+Total recorded cost: $7.63. "Cases passed" is the grade at the time of the run.
 
 The per-check totals for the October runs 1 to 3:
 
@@ -599,7 +603,13 @@ One full run on commit `6e7e540`, on its own empty database, weather cache and s
 
 Three full runs on 2 December, of three versions of the agent, passed 16, 16 and 15 of 16. All three behaviours above are new in this run, which is what one run of a model that varies can show.
 
-**Fixed since.** `find_places` answers an empty list itself, saying nothing was searched and that earlier results stand, so it no longer reaches the backend. Each turn now records any answer sent back before the reply (`sent_back`: why, after how many tool calls, what was found, and the draft), and the eval reports save it, so a future run shows whether a stray call followed a send-back. Neither has had a live run yet. The repeated `generate_routes` call and the undated forecast are not addressed.
+**Fixed since.** `find_places` answers an empty list itself, saying nothing was searched and that earlier results stand, so it no longer reaches the backend. Each turn now records any answer sent back before the reply (`sent_back`: why, after how many tool calls, what was found, and the draft), and the eval reports save it, so a future run shows whether a stray call followed a send-back. Neither has had a live run yet.
+
+**The forecast and the repeat (3 December).** `get_weather_forecast` now needs a `target_date`, the prompt says not to fetch weather when no stops are planned, and the agent refuses a forecast until a `plan_stops` call in the conversation has succeeded (`app/agent/forecasts.py`). An argument equal to the tool's own default now counts as left out (`app/agent/call_args.py`), so `generate_routes` with `force: false` after one without is served from the per-turn cache, and check f counts it as a repeat. Re-grading every saved run with that f flags this run's `nyc-dc-compare` (already failing) and one new case: `sf-la-nearest` in run 3 of 1 December, which did the same, making that run 13/15.
+
+Live, three cases passed 3 of 3 ($0.14). `nyc-dc-compare` fetched no weather, and its repeat was served from the cache. But with its answer complete, it created a trip named "x" from 0,0 to 0,0, which was saved. `create_trip` now runs only when both ends are within about a kilometre of a point a tool returned or the app context gives (`app/agent/endpoints.py`); guards now see the call's arguments as well as the conversation. Three more cases then passed 3 of 3 ($0.11), with every trip created normally and one weather call refused because no stops were planned.
+
+**Still open.** In these runs the agent often made a call after it had what it needed: the same routes or geocode again, four rounds of the same two forecasts in `denver-chicago-overnight`, the empty place searches, and the junk trip. The cache absorbs repeats and the guards stop the rest, but each refused call shows as a failed step. The reports record tool calls and send-backs, not the model's messages, so why it happens isn't known.
 
 ### 4.13 Re-grading after checks k and l
 
@@ -657,6 +667,9 @@ The new checks change no earlier total. They catch three baseline cases for name
 | 2 Dec | Selecting a route takes about 2 s, not 6 to 10 s; a failed call runs again when asked | Timed live, unit tests, 2 of 2 live cases |
 | 2 Dec | A geocoded place is in the state the search names, or the tool says it found none | Unit tests, 17 live searches, 2 of 2 live cases, one full run |
 | 2 Dec | An empty place search is answered by the tool, not the backend | Unit test |
+| 3 Dec | Weather only with a date and after plan_stops; no weather when only comparing routes | Unit tests, 6 live cases |
+| 3 Dec | A call restating a default is served from the cache and counted as a repeat by check f | Unit tests, all saved runs re-graded, 2 live cases |
+| 3 Dec | Trips are created only between geocoded places or the trip on screen | Unit tests, 3 live cases |
 | 2 Dec | Answers sent back before the reply are recorded and saved in eval reports | Unit tests, a saved report re-read |
 
 ## 6. What the evidence does not show
@@ -673,6 +686,7 @@ The new checks change no earlier total. They catch three baseline cases for name
 - **Safety in depth.** Four cases with one planted text are a smoke test, not a red team.
 - **Scale.** There was no load test, and the backend is built to run as one process.
 - **Real devices.** Phone layouts were checked in Chromium's emulation only.
+- **Stray calls.** The agent sometimes makes a call it doesn't need after it has what it needs. The cache and the guards keep these from doing anything, but a refused one shows in the chat as a failed step.
 - **Outside data.** OpenStreetMap facts can be missing or old. Stop planning assumes a steady pace and the origin's time zone.
 
 The next steps that would add the most evidence: a held-out set of cases, more full runs of the current agent, and repeat runs after each change to the agent.
