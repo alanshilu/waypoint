@@ -179,3 +179,11 @@ Read by hand: no invented time, wrong weekday or daylight claim. Asked for the b
 ## Comparing days, links and a slow selection, 2026-12-02
 
 Both of those are fixed: a question about when to leave, answered on fewer than two start days, is sent back once to plan more (`app/agent/departure.py`), and check o wants three in `austin-sf-departure`. Web addresses no longer ground place names. With o and the new l, the full run above is 14/16. Live, `austin-sf-departure` passed 3 of 3 and Boston 2 of 2. `select-when-asked` failed once when `select_route` timed out: selection loaded whole route rows (6 to 10 s on a remote database) and the retry was served the cached failure. Both are fixed, and it then passed 2 of 2 ($0.30 for all of these).
+
+## Second full run, 2026-12-02
+
+Sixteen cases, all fifteen checks, commit `294a531`, its own empty database. `reports/2026-12-02-run2.summary.json` has the numbers. **16/16** passed every check, with no failed tool call, for $0.57 in 45 minutes. `austin-sf-departure` compared Thursday, Friday and Saturday starts.
+
+Read by hand: no invented time, place, weekday or description, and every duration in hours and minutes. Two things no check reads, both in every saved run since 1 December: OpenRouteService geocodes "Acadia National Park, ME" to a park in Massachusetts (the agent noticed and used Bar Harbor each time), and without a Geoapify key a place search takes 2 to 4 minutes. It is one run.
+
+Since then, matches in the state a search names come first (`search_address` in `app/services/geocoding_service.py`), and `geocode_location` returns an error instead of a place in another state. Live, `boston-acadia-3-days` passed 2 of 2, each finding the park in Maine on the first lookup ($0.09).

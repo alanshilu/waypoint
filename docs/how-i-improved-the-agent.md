@@ -2,7 +2,7 @@
 
 Waypoint's agent plans US road trips by calling tools for places, routes, stops and weather. The first version gave confident answers that its tools didn't support. This is what failed, what I changed, what I measured, and what is still limited.
 
-I wrote ten scripted conversations and seven checks, and ran them against the first agent before fixing anything. The numbers below come from [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json), [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json) and [`2026-12-01.summary.json`](../Backend/evals/reports/2026-12-01.summary.json). The model was Claude Sonnet 5.5 in all of them.
+I wrote ten scripted conversations and seven checks, and ran them against the first agent before fixing anything. The numbers below come from [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json), [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json), [`2026-12-01.summary.json`](../Backend/evals/reports/2026-12-01.summary.json), [`2026-12-02.summary.json`](../Backend/evals/reports/2026-12-02.summary.json) and [`2026-12-02-run2.summary.json`](../Backend/evals/reports/2026-12-02-run2.summary.json). The model was Claude Sonnet 5.5 in all of them.
 
 ## What failed, and what changed
 
@@ -47,9 +47,11 @@ On 1 December I ran the suite three more times, then fifteen cases and twelve ch
 
 One full run after those fixes, on 2 December, passed **16/16**, with sixteen cases and fourteen checks. It is one run. Reading it, the agent answered "the best day to leave this week" by checking one day. It is now sent back to plan more days when that happens, and a check covers it; with that check the run is 14/16.
 
+A second full run that evening, with that fix and fifteen checks, passed **16/16** for $0.57. Asked for the best day, the agent compared Thursday, Friday and Saturday. Reading it found one mistake that comes from a tool, not the agent: the geocoder places Acadia National Park in Massachusetts. The agent noticed in every run and used Bar Harbor, but nothing in the code checked the state. Now matches in the state a search names come first, and the tool won't return a place in another state; the Acadia case then found the park in Maine on the first lookup, twice.
+
 ## What is still limited
 
-- **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. Two of the October runs overlapped on one database, so they aren't independent. The December runs are, but there are three of them.
+- **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. Two of the October runs overlapped on one database, so they aren't independent. The December runs are, but there are five of them, of three versions of the agent.
 - **The quota run** measures an outage. The agent reported the failures, but its two injection cases tested nothing.
 - **The checks have gaps.** Place names are found by heuristic, and any number in any tool result can ground an equal number in a reply.
 - **Some mistakes have no check:** a claim about daylight, or a weekday with no date beside it.

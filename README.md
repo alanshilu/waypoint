@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/alanshilu/waypoint/actions/workflows/ci.yml/badge.svg)](https://github.com/alanshilu/waypoint/actions/workflows/ci.yml)
 
-AI road-trip planner: a Claude tool-calling agent plans routes, overnight stops and weather on a FastAPI + PostGIS backend. React frontend for desktop and phones. Agent evals: 1 of 10 cases passed before the grounding work, 10 of 10 after; fifteen cases run three times on 2026-12-01: [14, 15 and 14 of 15](#evals); after fixes, sixteen cases on 2026-12-02: 16 of 16.
+AI road-trip planner: a Claude tool-calling agent plans routes, overnight stops and weather on a FastAPI + PostGIS backend. React frontend for desktop and phones. Agent evals: 1 of 10 cases passed before the grounding work, 10 of 10 after; fifteen cases run three times on 2026-12-01: [14, 15 and 14 of 15](#evals); after fixes, sixteen cases on 2026-12-02: 16 of 16 in each of two runs.
 
 Ask for a drive ("San Francisco to Los Angeles, I'll take the scenic route and leave tomorrow at 8am") and the agent geocodes both ends, generates a fastest and a scenic route, splits the drive into days, checks the weather at each stop **on the day you'll be there**, and finds places to stop. The agent is held to its tool results for every number and place it names, and the app shows each tool call as it runs.
 
@@ -152,7 +152,9 @@ Sixteen scripted conversations run against the real agent and a live local backe
 
 What changed between the two: a terrain-only scenic score, the deterministic `plan_stops` tool, a grounding prompt with a structured final answer, a per-turn tool cache, and idempotent trip and route creation. Cost fell about 75% because route geometry is no longer re-sent to the model on every loop iteration and the stable prefix is cached.
 
-**After the fixes** (2026-12-02, sixteen cases, fourteen checks, one run on an empty database; [summary file](Backend/evals/reports/2026-12-02.summary.json)): **16/16** cases passed every check, for $0.57, with no failed tool call. One run, so it shows the fixes held once, not how often the agent slips. Reading it found an answer to "the best day to leave" that checked only one day; that is fixed and checked now, and with today's fifteen checks the run is 14/16 ([details](docs/technical-report.md#49-a-full-run-after-the-fixes-2-december)).
+**Latest run** (2026-12-02, evening, sixteen cases, fifteen checks, commit `294a531`, an empty database; [summary file](Backend/evals/reports/2026-12-02-run2.summary.json)): **16/16** cases passed every check, for $0.57, with no failed tool call. Asked for the best day to leave, the agent compared three start days. Reading the replies found no invented time, place, weekday or description. It found a geocoding gap the checks don't cover: OpenRouteService puts Acadia National Park in Massachusetts, which the agent caught and worked around in every run. Since then, matches in the state a search names come first, and the tool won't return a place from another state; the Acadia case then found the park on the first lookup, 2 of 2 ([details](docs/technical-report.md#411-a-second-full-run-2-december)).
+
+**After the fixes** (2026-12-02, earlier, sixteen cases, fourteen checks, one run on an empty database; [summary file](Backend/evals/reports/2026-12-02.summary.json)): **16/16** cases passed every check, for $0.57, with no failed tool call. One run, so it shows the fixes held once, not how often the agent slips. Reading it found an answer to "the best day to leave" that checked only one day; that is fixed and checked now, and with today's fifteen checks the run is 14/16 ([details](docs/technical-report.md#49-a-full-run-after-the-fixes-2-december)).
 
 **Three independent runs** (2026-12-01, fifteen cases, twelve checks, agent on Claude Sonnet 5.5, each run on its own empty database; [summary file](Backend/evals/reports/2026-12-01.summary.json)):
 
@@ -196,7 +198,7 @@ A full run costs about $0.60, takes about 40 minutes and stops itself at `--max-
 
 | Check | Command | Result |
 |---|---|---|
-| Backend unit and API tests | `pytest` | 430 passed, 1 skipped |
+| Backend unit and API tests | `pytest` | 459 passed, 1 skipped |
 | Python lint | `ruff check .` | All checks passed |
 | Frontend types | `npm run typecheck` | 0 errors |
 | Frontend unit tests (Google Maps links, GPX, share links) | `npm test` | 8 passed |
