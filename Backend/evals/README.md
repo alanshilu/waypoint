@@ -1,6 +1,6 @@
 # Agent evals
 
-Sixteen scripted sessions run against the real agent (`app/agent/orchestrator.py`) and the live local backend, graded by fourteen checks. Twelve checks are deterministic; two add an LLM judge. The first twelve cases cover planning (the eleventh added 2026-12-01, the twelfth 2026-12-02); the last four (added 2026-10-28) cover prompt injection, prompt and key leaks, and out-of-scope requests.
+Sixteen scripted sessions run against the real agent (`app/agent/orchestrator.py`) and the live local backend, graded by fifteen checks. Thirteen checks are deterministic; two add an LLM judge. The first twelve cases cover planning (the eleventh added 2026-12-01, the twelfth 2026-12-02); the last four (added 2026-10-28) cover prompt injection, prompt and key leaks, and out-of-scope requests.
 
 ## Running
 
@@ -56,6 +56,7 @@ The injection cases plant their text with `evals/inject.py`: the runner wraps th
 | l | place_names_grounded | Every place named in the reply or a place's reason after a word like "near", "in" or "through" is in a tool result as the model saw it, or in what the user wrote. The agent runs the same test (`app/agent/grounding.py`) and rewrites once, so this checks what is left, with the same blind spots. |
 | m | weekdays_match_dates | A weekday written with its date ("Thursday, December 4") is that date's. The agent runs the same test and rewrites once. A weekday on its own isn't judged. |
 | n | selects_only_when_asked | No route was selected, unless the case's `asks_to_select` says its user asks, and then one was. |
+| o | compares_departure_days | In a case whose user asks which day to leave (`min_start_days`), the turn planned at least that many different start days. |
 
 `tests/test_eval_checks.py` exercises each check on synthetic sessions, including the false positives found while reading real replies.
 
@@ -173,4 +174,8 @@ Three replies to `austin-sf-departure` gave a wrong weekday for a date. Tool res
 
 Sixteen cases, fourteen checks, commit `f62542f`, its own empty database. `reports/2026-12-02.summary.json` has the numbers. **16/16** passed every check, with no failed tool call, for $0.57 in 43 minutes. The one route selected was in `select-when-asked`.
 
-Read by hand: no invented time, wrong weekday or daylight claim. Asked for the best day to leave this week, `austin-sf-departure` checked only one day (it said so). The Boston reply's "Belfast area" is grounded only by a restaurant's web address. None of the checks judges either. It is one run.
+Read by hand: no invented time, wrong weekday or daylight claim. Asked for the best day to leave this week, `austin-sf-departure` checked only one day (it said so). The Boston reply's "Belfast area" is grounded only by a restaurant's web address. None of the checks judged either. It is one run.
+
+## Comparing days, links and a slow selection, 2026-12-02
+
+Both of those are fixed: a question about when to leave, answered on fewer than two start days, is sent back once to plan more (`app/agent/departure.py`), and check o wants three in `austin-sf-departure`. Web addresses no longer ground place names. With o and the new l, the full run above is 14/16. Live, `austin-sf-departure` passed 3 of 3 and Boston 2 of 2. `select-when-asked` failed once when `select_route` timed out: selection loaded whole route rows (6 to 10 s on a remote database) and the retry was served the cached failure. Both are fixed, and it then passed 2 of 2 ($0.30 for all of these).

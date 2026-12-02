@@ -8,7 +8,7 @@ Clock times must match to the minute. A time in words ("early afternoon") or a b
 A weekday is checked only when its date is written with it ("Thursday, December 4"), not on its own ("on Thursday").
 
 Place names are a heuristic: it reads capitalised names after a word of place ("near", "in", "at", "through"...). It can't see a
-place named another way ("Lost Hills is a good stop"), and a name is grounded if it appears anywhere in the sources.
+place named another way ("Lost Hills is a good stop"), and a name is grounded if it appears anywhere in the sources except a web address.
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ NOT_PLACES = {
     "us", "u.s", "usa", "united states", "fahrenheit", "celsius", "one", "two", "three", "four", "five", "first",
     "second", "third", "rv", "rvs", "wifi", "blm",
 }
+LINK = re.compile(r"(?:https?://|www\.)[^\s\"'<>]+", re.I)
 # Words joining parts of a long name, dropped when they're left at an end
 JOINERS = {"of", "or", "de", "del", "la", "the"}
 
@@ -74,7 +75,8 @@ def _grounded(words: list[str], sources: str) -> bool:
 
 def ungrounded_places(text: str, sources: Iterable[str]) -> list[str]:
     """The place names in text that no source mentions, in order, each once."""
-    known = normalise(" ".join(sources))
+    # a web address isn't a source: "belfast" in a restaurant's link doesn't put it on the map
+    known = normalise(LINK.sub(" ", " ".join(sources)))
     out: list[str] = []
     for match in PLACE_AFTER_CUE.finditer(text):
         words = _trim(re.sub(r"[.,'’]+$", "", match.group(1)).split())

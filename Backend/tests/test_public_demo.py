@@ -23,7 +23,7 @@ TRIP_BODY = {"name": "x", "origin_name": "a", "origin_lat": 1, "origin_lon": 1,
 @pytest.fixture
 def client():
     """A database that finds nothing, so a request that gets past the access rules ends in its own 404."""
-    nothing = SimpleNamespace(filter=lambda *a: SimpleNamespace(first=lambda: None))
+    nothing = SimpleNamespace(filter=lambda *a: SimpleNamespace(first=lambda: None, scalar=lambda: None))
     app.dependency_overrides[get_db] = lambda: SimpleNamespace(query=lambda *a: nothing)
     yield TestClient(app)
     app.dependency_overrides.pop(get_db, None)

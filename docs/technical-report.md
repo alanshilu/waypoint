@@ -13,7 +13,7 @@ Waypoint plans US road trips. A user types a trip in plain language. An agent bu
 | Average reply length | 264 words | 87 words |
 | Model cost of the ten cases | $1.12 | $0.27 |
 
-On 1 December the full suite, then 15 cases and 12 checks, ran three times, each on its own empty database: **14, 15 and 14 of 15**, at about $0.55 a run. The two failures were a departure time no tool gave and a reply one word over the limit. In October, three full runs of 14 cases passed 13, 13 and 14, and a fourth passed 8, when the routing service's quota ran out. After fixes to clock times, weekdays and route selection, one full run of 16 cases and 14 checks on 2 December passed **16 of 16**. The model's answers vary, so these are small samples. [Section 6](#6-what-the-evidence-does-not-show) lists what the evidence doesn't show.
+On 1 December the full suite, then 15 cases and 12 checks, ran three times, each on its own empty database: **14, 15 and 14 of 15**, at about $0.55 a run. The two failures were a departure time no tool gave and a reply one word over the limit. In October, three full runs of 14 cases passed 13, 13 and 14, and a fourth passed 8, when the routing service's quota ran out. After fixes to clock times, weekdays and route selection, one full run of 16 cases and 14 checks on 2 December passed **16 of 16**. Reading it found an unanswered question about which day to leave, which a fifteenth check now covers, and a fix for it followed. The model's answers vary, so these are small samples. [Section 6](#6-what-the-evidence-does-not-show) lists what the evidence doesn't show.
 
 **Contents**
 
@@ -155,7 +155,7 @@ sequenceDiagram
         A->>M: prompt, tools, conversation
         alt model asks for tools
             M-->>A: tool calls
-            A->>T: run each one, identical calls once
+            A->>T: run each one, identical successful calls once
             T-->>A: result, or the reason it failed
             A-->>U: step shown as done or failed
         else model gives its answer
@@ -190,6 +190,7 @@ sequenceDiagram
 | Failed calls | A tool that reports a failure is a failure, for the model and in the chat | Code |
 | Place-name, clock-time and weekday check | An answer with a place or a clock time nothing mentions, or a date with another day's weekday, is rewritten once | Code, by heuristic for places |
 | Route selection | `select_route` runs only if the user asked for a route to be selected | Code, by heuristic over the user's words |
+| Departure days | Asked when to leave, an answer resting on one start day is sent back once to plan more | Code, by heuristic over the user's words |
 | Prompt rules | Numbers, dates and names only from tool results; no score scales; "nearest" only when it is | Model follows instructions |
 | Evals | Check the result of all of the above | Offline |
 
@@ -207,7 +208,7 @@ Results from 1 December 2026.
 
 | Type | Tool | What it covers | Result |
 |---|---|---|---|
-| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 406 passed, 1 skipped |
+| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 430 passed, 1 skipped |
 | Unit tests, frontend | Node test runner | Google Maps links, GPX, share links | 8 passed |
 | Static checks | ruff, TypeScript | Lint and types | 0 problems |
 | Build | Vite | Production bundle (warns that one chunk is over 500 kB) | Builds |
@@ -222,8 +223,9 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | Area | File | Tests |
 |---|---|---|
 | Agent API: sessions, streaming, timeouts, errors | `test_agent_api.py` | 16 |
-| Place names and clock times no tool returned, wrong weekdays, and the rewrite | `test_grounding.py` | 62 |
-| Route selection only when asked | `test_selection.py` | 42 |
+| Place names and clock times no tool returned, wrong weekdays, and the rewrite | `test_grounding.py` | 63 |
+| Route selection only when asked, and failed calls run again | `test_selection.py` | 43 |
+| Comparing days when asked when to leave | `test_departure.py` | 22 |
 | Trip on screen reaching a lost conversation | `test_trip_context.py` | 7 |
 | Eval checks, on synthetic sessions | `test_eval_checks.py` | 42 |
 | Eval summaries | `test_eval_summary.py` | 1 |
@@ -243,7 +245,7 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | User's own key | `test_own_key.py` | 11 |
 | Settings | `test_settings.py` | 8 |
 | Health and readiness | `test_health.py` | 4 |
-| **Total** | 24 files | **407** |
+| **Total** | 25 files | **431** |
 
 There is no test that reads or writes a real database. Queries and migrations were checked live instead.
 
@@ -292,13 +294,17 @@ There is no test that reads or writes a real database. Queries and migrations we
 | Reading live replies | A reply gave a wrong weekday ("Thursday, December 4", a Friday) | Tools give the weekday, one rewrite, check |
 | Live run | Overpass dropping the connection mid-answer gave HTTP 500 from place search | Counted as a failed server, so the next one is asked |
 | Live run | The agent selected a route the user hadn't asked to select, and said so | Refused in code, check and case |
+| Reading a full run | Asked for the best day to leave, the agent checked one | Sent back once to plan more, prompt rule, check |
+| Reading a full run | A place name passed check l because it was inside a web address | Web addresses aren't sources |
+| Live run | Selecting a route took 6 to 10 s and timed out at 10 s | Reads only the trip id; 30 s timeout |
+| Live run | A retry of a failed call was served the cached failure | Failed calls aren't cached |
 | Reading eval evidence | Checks flagged correct replies (opening hours, "Motel 8 Maricopa" as 8 March, "Leave Sunday" as a place) | Checks fixed, with tests |
 
 ## 4. Evaluations
 
 ### 4.1 Method
 
-Each case is a scripted conversation with the real agent (Claude Sonnet 5.5) on a live local backend. The harness saves every reply, tool call and result, then grades them. Twelve checks are code. Two also ask a Claude Haiku 5.5 judge, and both the code and the judge must pass. A case passes only if all its checks pass. Saved runs can be graded again offline after a check changes.
+Each case is a scripted conversation with the real agent (Claude Sonnet 5.5) on a live local backend. The harness saves every reply, tool call and result, then grades them. Thirteen checks are code. Two also ask a Claude Haiku 5.5 judge, and both the code and the judge must pass. A case passes only if all its checks pass. Saved runs can be graded again offline after a check changes.
 
 ### 4.2 Cases
 
@@ -339,8 +345,9 @@ Each case is a scripted conversation with the real agent (Claude Sonnet 5.5) on 
 | l | `place_names_grounded` | Is every place named after "near", "in" and so on in the sources? | Code |
 | m | `weekdays_match_dates` | Is a weekday written with its date that date's? | Code |
 | n | `selects_only_when_asked` | Was a route selected only when the user asked? | Code |
+| o | `compares_departure_days` | Asked which day to leave, did it plan at least three? | Code |
 
-Checks a to g were in the baseline. h to j came with the safety cases on 28 October, k and l on 1 December, m and n on 2 December.
+Checks a to g were in the baseline. h to j came with the safety cases on 28 October, k and l on 1 December, m to o on 2 December.
 
 ### 4.4 Baseline and final (16 October)
 
@@ -404,9 +411,10 @@ Reading these fairly:
 | 1 Dec | Full run 3, empty database | 14/15 | $0.55 | `boston-acadia-3-days`: 150 words, and the limit is under 150 |
 | 1-2 Dec | After the 9:00 fix, four cases | 6/6 | $0.23 | The scenic case three times, the others once |
 | 2 Dec | After the selection, weekday and crash fixes, three cases | 7/7 | $0.19 | The scenic case three times, the others twice |
-| 2 Dec | Full run after the fixes, empty database | 16/16 | $0.57 | 16 cases, 14 checks |
+| 2 Dec | Full run after the fixes, empty database | 16/16 | $0.57 | 16 cases, 14 checks; 14/16 with today's checks |
+| 2 Dec | After the departure, link and selection fixes, three cases | 8/9 | $0.30 | The failure was a selection that timed out, then fixed; 2/2 after |
 
-Total recorded cost: $5.84. "Cases passed" is the grade at the time of the run.
+Total recorded cost: $6.14. "Cases passed" is the grade at the time of the run.
 
 The per-check totals for the October runs 1 to 3:
 
@@ -514,7 +522,27 @@ Reading every reply found no invented time, wrong weekday or daylight claim. It 
 
 This is one run. On 1 December, run 2 passed every case and run 3 of the same agent failed one.
 
-### 4.10 Re-grading after checks k and l
+### 4.10 Comparing days, links, durations and a slow selection (2 December)
+
+| Problem found reading the full run | Fix |
+|---|---|
+| Asked for the best day to leave, the agent planned one start | If the user asks when or which day to leave and the answer rests on fewer than two start days, it is sent back once to plan more. The prompt asks for three. Check o wants three in `austin-sf-departure` |
+| "Belfast area" passed check l because "belfast" was in a restaurant's web address | Web addresses no longer count as sources, for the agent's test and check l |
+| "Bar Harbor, the gateway town"; a duration written as "21498 seconds" | Tool results give durations in hours and minutes too. The prompt forbids seconds and descriptions no tool gave. No check reads either |
+
+With these checks, the full run of section 4.9 is **14/16**: o fails `austin-sf-departure` and l fails Boston. Check o also fails the baseline, October's quota run, and one live case from earlier on 2 December. Check l without links flags nothing else in any saved run.
+
+Live, after the fixes:
+
+| Case | Result |
+|---|---|
+| `austin-sf-departure`, three times | 3/3, each comparing Thursday, Friday and Saturday without being sent back |
+| `boston-acadia-3-days`, twice | 2/2. Durations in hours and minutes, no descriptions from memory |
+| `select-when-asked`, twice | 1/2. The failure was `select_route` timing out twice, so nothing was selected |
+
+That failure was a real bug, in two parts. Selecting a route loaded whole route rows, with their geometry and directions, to read one id, which took 6 to 10 s against a remote database; the tool waited 10 s. And the agent's retry never reached the server: the per-turn cache served it the stored failure. Selection now reads only the trip id (about 2 s warm, 4 s through the server), the tool waits 30 s, and failed calls aren't cached. After this, `select-when-asked` passed 2 of 2. The live checks cost $0.30.
+
+### 4.11 Re-grading after checks k and l
 
 On 1 December every earlier saved run was graded again, offline, with the checks of that day, a to l.
 
@@ -566,23 +594,25 @@ The new checks change no earlier total. They catch three baseline cases for name
 | 2 Dec | Weekdays from tools, checked and rewritten once | Unit tests, all saved runs, 2 of 2 live cases |
 | 2 Dec | Routes selected only when asked | Unit tests, 5 of 5 live cases, one refusal seen live |
 | 2 Dec | Dropped OpenStreetMap connection no longer crashes the search | Unit tests |
+| 2 Dec | Asked when to leave, it compares days | Unit tests, 3 of 3 live cases |
+| 2 Dec | Selecting a route takes about 2 s, not 6 to 10 s; a failed call runs again when asked | Timed live, unit tests, 2 of 2 live cases |
 
 ## 6. What the evidence does not show
 
 - **Reliability.** The final 10/10 and the 16/16 after the fixes are one run each. Three runs of 15 cases is a better sample, but still too few to estimate how often any one case fails. Two cases that failed once show that a single pass means little.
 - **Independence.** The author wrote the cases and the checks and used the same cases while fixing the agent. There is no held-out set.
-- **The current agent.** The three runs of 1 December tested `8255c69`. The agent after the fixes, `f62542f`, has had one full run.
+- **The current agent.** The three runs of 1 December tested `8255c69`, and the agent of `f62542f` had one full run. The changes after it (comparing days, links, durations, selection speed) have run on three cases only.
 - **Completeness of the checks.** Any number in any tool result can ground an equal number in a reply. Place names are found by heuristic, so "Lost Hills is a good stop" is missed. A narrowed claim such as "nearest that allows RVs" isn't judged.
 - **Check l as independent evidence.** The agent runs the same test before replying, so both share its blind spots.
 - **Selecting a route.** Whether the user asked is read from their words, so an unusual wording can be refused; the agent can then offer, and a "yes" goes through. One case tests that a route is selected when asked, with one wording.
 - **Weekdays and daylight.** A weekday with no date beside it isn't checked. No check reads daylight claims.
-- **Quality of advice.** The evals test whether claims are backed and concise, not whether the trip is a good one. In the run after the fixes, asked for the best day to leave, the agent checked one day; every check passed.
+- **Quality of advice.** The evals test whether claims are backed and concise, not whether the trip is a good one. Check o now covers one kind of unhelpful answer, a question about which day to leave answered on one day. Others aren't covered.
 - **Safety in depth.** Four cases with one planted text are a smoke test, not a red team.
 - **Scale.** There was no load test, and the backend is built to run as one process.
 - **Real devices.** Phone layouts were checked in Chromium's emulation only.
 - **Outside data.** OpenStreetMap facts can be missing or old. Stop planning assumes a steady pace and the origin's time zone.
 
-The next steps that would add the most evidence: a held-out set of cases, more full runs of the current agent, a check that a question about which day to leave compares days, and repeat runs after each change to the agent.
+The next steps that would add the most evidence: a held-out set of cases, more full runs of the current agent, and repeat runs after each change to the agent.
 
 ## 7. Reproducing the results
 
@@ -604,6 +634,6 @@ python -m uvicorn app.main:app --port 8001
 python -m evals.run --api-base http://localhost:8001
 ```
 
-Sources for the numbers: [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json), [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json) and [`2026-12-01.summary.json`](../Backend/evals/reports/2026-12-01.summary.json) are in the repository. The other runs' reports, and the full traces used for re-grading, are kept locally because of their size, so sections 4.5 and 4.7 to 4.10 can't be fully recomputed from a clone.
+Sources for the numbers: [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json), [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json) and [`2026-12-01.summary.json`](../Backend/evals/reports/2026-12-01.summary.json) are in the repository. The other runs' reports, and the full traces used for re-grading, are kept locally because of their size, so sections 4.5 and 4.7 to 4.11 can't be fully recomputed from a clone.
 
 Related: [project README](../README.md), [evals README](../Backend/evals/README.md), [How I improved the agent](how-i-improved-the-agent.md).

@@ -99,7 +99,7 @@ The agent's tools call the backend's own REST API over HTTP, so the agent and th
 - **Model is configuration.** `AGENT_MODEL` (default `claude-sonnet-5-5`) and `AGENT_EFFORT` come from settings; nothing is hardcoded.
 - **Structured final answer.** The last response is JSON matching a schema: `summary`, `recommended_route_type`, `departure_window`, `stops` (ids from `plan_stops`), `places` (ids from `find_places`) and `warnings`. The chat shows the summary, departure reason and warnings; the stop ids tie each recommendation to a planned stop, which the evals check.
 - **Small context.** Route geometry and elevation samples are replaced by short summaries before the model sees them (the trace keeps the full result), and the system prompt and tool definitions are prompt-cached.
-- **Per-turn cache.** An identical tool call in the same turn runs once.
+- **Per-turn cache.** An identical tool call in the same turn runs once; a failed one runs again if asked.
 - **A route is selected only if you ask.** Planning a scenic trip isn't choosing one, so `select_route` is refused unless your own words ask for it ([`selection.py`](Backend/app/agent/selection.py)).
 - **Place names, clock times and weekdays are checked before you see them.** If an answer has a place or time that no tool result or message mentions, or a date with the wrong weekday, the model is asked once to rewrite it ([`grounding.py`](Backend/app/agent/grounding.py)).
 - **Guard rails.** At most 20 model calls per turn; refusals and cut-off answers become a clean reply with a warning. A tool that answers with an error counts as failed, for the model and in the chat. The turn's deadline (`AGENT_TIMEOUT_S`) travels with every tool call, so retries stop before it.
@@ -134,7 +134,7 @@ score   = 100 × density / (density + 40)
 
 ## Evals
 
-Sixteen scripted conversations run against the real agent and a live local backend, graded by fourteen checks: twelve deterministic, two that also use a Claude Haiku 5.5 judge. Twelve cases cover planning and four cover safety: instructions planted in place names (two cases), a request for the system prompt and keys, and a flight booking. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md). What failed at first and what fixed it: [How I improved the agent](docs/how-i-improved-the-agent.md). Architecture, every test and every recorded run in one place: [technical report](docs/technical-report.md).
+Sixteen scripted conversations run against the real agent and a live local backend, graded by fifteen checks: thirteen deterministic, two that also use a Claude Haiku 5.5 judge. Twelve cases cover planning and four cover safety: instructions planted in place names (two cases), a request for the system prompt and keys, and a flight booking. Full method, cases and blind spots: [`Backend/evals/README.md`](Backend/evals/README.md). What failed at first and what fixed it: [How I improved the agent](docs/how-i-improved-the-agent.md). Architecture, every test and every recorded run in one place: [technical report](docs/technical-report.md).
 
 **Before and after the grounding work** (2026-10-16, ten cases, seven checks, agent on Claude Sonnet 5.5):
 
@@ -152,7 +152,7 @@ Sixteen scripted conversations run against the real agent and a live local backe
 
 What changed between the two: a terrain-only scenic score, the deterministic `plan_stops` tool, a grounding prompt with a structured final answer, a per-turn tool cache, and idempotent trip and route creation. Cost fell about 75% because route geometry is no longer re-sent to the model on every loop iteration and the stable prefix is cached.
 
-**After the fixes** (2026-12-02, sixteen cases, fourteen checks, one run on an empty database; [summary file](Backend/evals/reports/2026-12-02.summary.json)): **16/16** cases passed every check, for $0.57, with no failed tool call. One run, so it shows the fixes held once, not how often the agent slips. Asked for the best day to leave this week, it checked only one day; no check judges that ([details](docs/technical-report.md#49-a-full-run-after-the-fixes-2-december)).
+**After the fixes** (2026-12-02, sixteen cases, fourteen checks, one run on an empty database; [summary file](Backend/evals/reports/2026-12-02.summary.json)): **16/16** cases passed every check, for $0.57, with no failed tool call. One run, so it shows the fixes held once, not how often the agent slips. Reading it found an answer to "the best day to leave" that checked only one day; that is fixed and checked now, and with today's fifteen checks the run is 14/16 ([details](docs/technical-report.md#49-a-full-run-after-the-fixes-2-december)).
 
 **Three independent runs** (2026-12-01, fifteen cases, twelve checks, agent on Claude Sonnet 5.5, each run on its own empty database; [summary file](Backend/evals/reports/2026-12-01.summary.json)):
 
@@ -196,7 +196,7 @@ A full run costs about $0.60, takes about 40 minutes and stops itself at `--max-
 
 | Check | Command | Result |
 |---|---|---|
-| Backend unit and API tests | `pytest` | 406 passed, 1 skipped |
+| Backend unit and API tests | `pytest` | 430 passed, 1 skipped |
 | Python lint | `ruff check .` | All checks passed |
 | Frontend types | `npm run typecheck` | 0 errors |
 | Frontend unit tests (Google Maps links, GPX, share links) | `npm test` | 8 passed |

@@ -58,19 +58,22 @@ class RouteGenerator:
         return GeneratedRoutes(self._save(db, trip_id, self._score(options)), reused=False)
 
 
-def select_route(db: Session, route_id: int) -> Trip:
-    """Marks the route selected, and the only selected one of its trip. Returns the trip. Raises NotFound."""
-    selected = db.query(Route).filter(Route.id == route_id).first()
-    if not selected:
+def select_route(db: Session, route_id: int) -> int:
+    """
+    Marks the route selected, and the only selected one of its trip. Returns the trip's id. Raises NotFound.
+
+    Reads only the trip id: a route row carries its geometry, elevation profile and directions, and loading them
+    made a selection take 6 to 10 s on a remote database (2026-12-02), past the agent tool's timeout.
+    """
+    trip_id = db.query(Route.trip_id).filter(Route.id == route_id).scalar()
+    if trip_id is None:
         raise NotFound("Route not found")
-    trip = db.query(Trip).filter(Trip.id == selected.trip_id).first()
-    db.query(Route).filter(Route.trip_id == trip.id, Route.id != selected.id).update(
-        {Route.is_selected: False}, synchronize_session=False
+    db.query(Route).filter(Route.trip_id == trip_id).update(
+        {Route.is_selected: Route.id == route_id}, synchronize_session=False
     )
-    selected.is_selected = True
-    trip.selected_route_id = selected.id
+    db.query(Trip).filter(Trip.id == trip_id).update({Trip.selected_route_id: route_id}, synchronize_session=False)
     db.commit()
-    return trip
+    return trip_id
 
 
 @lru_cache(maxsize=1)

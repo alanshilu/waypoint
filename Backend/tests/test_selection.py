@@ -118,3 +118,26 @@ def test_a_selection_the_user_asked_for_runs():
 
 def test_the_apps_agent_has_the_guard():
     assert get_agent().guards["select_route"] is refuse_unasked_selection
+
+
+def test_a_failed_call_asked_again_runs_again():
+    # live, 2026-12-02: select_route timed out, and the agent's retry was served the cached failure
+    calls = []
+
+    def flaky(route_id):
+        calls.append(route_id)
+        if len(calls) == 1:
+            raise TimeoutError("read timed out")
+        return {"ok": True}
+
+    responses = [select(), select(), select(), answer("Locked in.")]
+
+    def create(**kwargs):
+        return responses.pop(0)
+
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+    agent = Agent(SimpleNamespace(open=lambda key: nullcontext(client)), {"select_route": flaky}, [])
+    turn = agent.run([], "Lock in the scenic route")
+    assert calls == [4, 4]  # the failure ran again; the success after it is served from the cache
+    assert [s.error is None for s in turn.steps] == [False, True, True]
+    assert [s.cached for s in turn.steps] == [False, False, True]

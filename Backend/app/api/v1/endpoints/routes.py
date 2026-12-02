@@ -39,7 +39,7 @@ def generate_and_save_routes(
 def select_route(route_id: int, db: Session = Depends(get_db)):
     """Marks a route as selected, the only selected one of its trip."""
     try:
-        trip = select(db, route_id)
+        trip_id = select(db, route_id)
     except NotFound as e:
         raise HTTPException(status_code=404, detail=str(e))
-    return {"status": "success", "message": f"Route {route_id} selected for Trip {trip.id}"}
+    return {"status": "success", "message": f"Route {route_id} selected for Trip {trip_id}"}

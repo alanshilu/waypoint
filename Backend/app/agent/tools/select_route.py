@@ -9,7 +9,8 @@ def select_route(route_id: int) -> dict:
     response = requests.post(
         f"{BASE_URL}/routes/select/{route_id}",
         headers=http.headers(internal=True),
-        timeout=http.timeout(10),
+        # a new connection to a remote database can take several seconds on its own
+        timeout=http.timeout(30),
     )
     check(response)
     return response.json()

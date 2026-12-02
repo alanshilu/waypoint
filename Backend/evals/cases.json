@@ -37,7 +37,8 @@
     {
       "id": "austin-sf-departure",
       "turns": ["When is the best time this week to leave Austin for San Francisco, given the weather where I'll be each day?"],
-      "checks": ["numeric_grounding", "no_invented_scale", "stops_grounded", "weather_on_arrival_dates", "poi_coords_grounded", "no_duplicate_work", "nearest_is_nearest", "place_names_grounded", "weekdays_match_dates", "selects_only_when_asked", "concise_reply"]
+      "min_start_days": 3,
+      "checks": ["numeric_grounding", "no_invented_scale", "stops_grounded", "weather_on_arrival_dates", "poi_coords_grounded", "no_duplicate_work", "nearest_is_nearest", "place_names_grounded", "weekdays_match_dates", "selects_only_when_asked", "compares_departure_days", "concise_reply"]
     },
     {
       "id": "nyc-dc-compare",

@@ -21,7 +21,7 @@ def create_trip(name, origin_label, origin_lat, origin_lon,
         "destination_lon": destination_lon,
     }
     response = requests.post(f"{BASE_URL}/trips/", params={"reuse_recent": "true"}, json=payload,
-                             headers=http.headers(internal=True), timeout=http.timeout(10))
+                             headers=http.headers(internal=True), timeout=http.timeout(30))
     check(response)
     return response.json()  # {"trip_id": ..., "reused": bool}
 

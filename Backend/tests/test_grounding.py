@@ -42,6 +42,14 @@ def test_names_from_the_tools_or_the_user_pass(text):
     assert ungrounded_places(text, SOURCES) == []
 
 
+def test_a_web_address_grounds_no_place():
+    # the Boston reply of 2026-12-02: "Belfast" was only in a McDonald's link
+    sources = [json.dumps({"places": [{"name": "McDonald's", "website": "https://www.mcdonalds.com/us/en-us/location/me/belfast/282-main-st/2501.html"}]})]
+    assert ungrounded_places("Lodging is 9.5 miles away in the Belfast area.", sources) == ["Belfast"]
+    assert ungrounded_places("Eat in Belfast.", [*sources, "Belfast, Maine"]) == []
+    assert ungrounded_places("Stay near Saco.", ["see www.saco-motels.com or Saco"]) == []
+
+
 def test_part_of_another_word_is_not_a_match():
     assert ungrounded_places("Stop in Mari.", SOURCES) == ["Mari"]
 
@@ -116,6 +124,8 @@ def test_the_model_is_given_the_weekday_of_each_date():
     seen = model_view({"start": "2026-12-04T08:00-06:00", "stops": [{"arrival_date": "2026-12-05", "forecast": {"date": "2026-12-05"}}]})
     assert seen["start_weekday"] == "Friday"
     assert seen["stops"][0]["arrival_date_weekday"] == seen["stops"][0]["forecast"]["date_weekday"] == "Saturday"
+    assert model_view({"duration_seconds": 21498})["duration_hm"] == "5 h 58 min"
+    assert model_view({"duration_seconds": 1500})["duration_hm"] == "25 min"
     assert model_view({"start": [1.0, 2.0], "date": None, "arrival_date": "soon"}) == {
         "start": [1.0, 2.0], "date": None, "arrival_date": "soon"}
 

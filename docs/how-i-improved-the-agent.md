@@ -45,7 +45,7 @@ The first three passed every safety check. The mean cost was $0.40, from $0.33 t
 
 On 1 December I ran the suite three more times, then fifteen cases and twelve checks, each on its own empty database: **14/15, 15/15 and 14/15**, at about $0.55 each. One reply gave a departure time no tool had returned. Another was 150 words when the limit is under 150. I fixed the first afterwards, so the scores don't include it. Clock times now get a check before the reply is shown, and the case then passed three times out of three. Reading the replies also found a wrong weekday in run 2, which no check looked for (a check added since makes it 14/15), and a later run selected a route it was only asked to plan. Both now have a fix in code and a check.
 
-One full run after those fixes, on 2 December, passed **16/16**, with sixteen cases and fourteen checks. It is one run. Reading it, the agent answered "the best day to leave this week" by checking one day, which no check judges.
+One full run after those fixes, on 2 December, passed **16/16**, with sixteen cases and fourteen checks. It is one run. Reading it, the agent answered "the best day to leave this week" by checking one day. It is now sent back to plan more days when that happens, and a check covers it; with that check the run is 14/16.
 
 ## What is still limited
 

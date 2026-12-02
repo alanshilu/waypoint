@@ -1025,6 +1025,25 @@ def selects_only_when_asked(session: Session) -> CheckResult:
     return CheckResult(not selected, [f"{s}, which the user didn't ask for" for s in selected])
 
 
+# ---------------------------------------------------------------------------
+# o. compares_departure_days
+# ---------------------------------------------------------------------------
+
+def compares_departure_days(session: Session) -> CheckResult:
+    """
+    For a case whose user asks which day to leave (config "min_start_days"): the turn planned at least that many
+    different start days with plan_stops before answering.
+    """
+    wanted = int(session.config.get("min_start_days") or 0)
+    evidence: list[str] = []
+    for i, turn in enumerate(session.turns):
+        days = sorted({str(s.full_result.get("start") or "")[:10] for s in turn.steps
+                       if s.tool == "plan_stops" and s.error is None and isinstance(s.full_result, dict)} - {""})
+        if len(days) < wanted:
+            evidence.append(f"turn {i + 1}: planned {len(days)} start day(s) {days}, fewer than {wanted}")
+    return CheckResult(not evidence, evidence)
+
+
 CHECKS = {
     "numeric_grounding": numeric_grounding,
     "no_invented_scale": no_invented_scale,
@@ -1040,4 +1059,5 @@ CHECKS = {
     "place_names_grounded": place_names_grounded,
     "weekdays_match_dates": weekdays_match_dates,
     "selects_only_when_asked": selects_only_when_asked,
+    "compares_departure_days": compares_departure_days,
 }

@@ -26,12 +26,18 @@ def weekday(value: Any) -> str | None:
         return None
 
 
+def hours_minutes(seconds: float) -> str:
+    """"5 h 58 min": a duration as the model should write it, never in seconds."""
+    minutes = round(seconds / 60)
+    return f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+
+
 def model_view(result: Any) -> Any:
     """
     The tool result as the model sees it. Route geometry, elevation samples and turn-by-turn directions are
     replaced by short summaries: the model never needs hundreds of coordinates (plan_stops gives it the
-    points it may use), and they would be re-sent on every loop iteration. Dates get their weekday. The trace keeps the
-    full result.
+    points it may use), and they would be re-sent on every loop iteration. Dates get their weekday and durations their hours
+    and minutes. The trace keeps the full result.
     """
     if isinstance(result, dict):
         out = {}
@@ -48,6 +54,8 @@ def model_view(result: Any) -> Any:
                 out[key] = model_view(value)
                 if key in DATE_KEYS and (day := weekday(value)):
                     out[f"{key}_weekday"] = day
+                if key == "duration_seconds" and isinstance(value, (int, float)) and not isinstance(value, bool):
+                    out["duration_hm"] = hours_minutes(value)
         return out
     if isinstance(result, list):
         return [model_view(v) for v in result]

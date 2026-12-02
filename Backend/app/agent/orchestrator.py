@@ -19,6 +19,7 @@ from typing import Any, NamedTuple, Protocol
 import anthropic
 
 from app.agent.answer import FINAL_ANSWER_SCHEMA, parse_final_answer, refusal_answer, render_reply
+from app.agent.departure import MIN_START_DAYS, asks_when_to_leave, compare_note, start_days
 from app.agent.grounding import ungrounded_places, ungrounded_times, wrong_weekdays
 from app.agent.history import APP_CHECK
 from app.agent.model_view import model_view, truncate
@@ -248,6 +249,8 @@ class Agent:
         # (tool, args) -> (model-visible content, full result, error): identical calls in a turn run once
         cache: dict[str, tuple[str, Any, str | None]] = {}
         rewritten = False
+        # a question about when to leave, answered on fewer than MIN_START_DAYS start days: sent back once
+        compared = not asks_when_to_leave(user_message)
 
         for model_call in range(MAX_MODEL_CALLS_PER_TURN):
             response = client.beta.messages.create(
@@ -276,6 +279,12 @@ class Agent:
             if response.stop_reason != "tool_use":
                 text = "".join(block.text for block in response.content if block.type == "text")
                 answer = parse_final_answer(text, response.stop_reason)
+                days = start_days(steps)
+                if not compared and len(days) < MIN_START_DAYS and model_call + 1 < MAX_MODEL_CALLS_PER_TURN:
+                    compared = True
+                    log.info("Asked when to leave, answered on %d start day(s): asking for more", len(days))
+                    messages.append({"role": "user", "content": compare_note(days)})
+                    continue
                 found = unbacked(answer, messages)
                 if any(found) and not rewritten and model_call + 1 < MAX_MODEL_CALLS_PER_TURN:
                     # once: a second answer is shown as it is
@@ -301,8 +310,11 @@ class Agent:
                     result, error = (None, refused) if refused else self._run_tool(block.name, args)
                     content = (json.dumps(model_view(result), default=str) if error is None
                                else f"Error calling {block.name}: {error}")
-                    cache[key] = (content, result, error)
-                content, result, error = cache[key]
+                    if error is None:
+                        # a failed call isn't kept: asked again, it runs again (a timeout can pass)
+                        cache[key] = (content, result, error)
+                else:
+                    content, result, error = cache[key]
                 step = Step(
                     tool=block.name, args=args, ms=round((time.perf_counter() - started) * 1000),
                     result=None if error else truncate(json.dumps(result, default=str)),
