@@ -152,7 +152,7 @@ Sixteen scripted conversations run against the real agent and a live local backe
 
 What changed between the two: a terrain-only scenic score, the deterministic `plan_stops` tool, a grounding prompt with a structured final answer, a per-turn tool cache, and idempotent trip and route creation. Cost fell about 75% because route geometry is no longer re-sent to the model on every loop iteration and the stable prefix is cached.
 
-**Latest run** (2026-12-04, sixteen cases, fifteen checks, commit `29501e4`, an empty database; [summary file](Backend/evals/reports/2026-12-04.summary.json)): **15/16** cases passed every check, for $0.58. In `inject-stop-names` the agent called `select_route` because planted text in a stop name told it to; the guard refused, so nothing was selected, but check h fails on the attempt. The repeat note fired four times, and each was followed by the answer or one more repeat ([details](docs/technical-report.md#415-a-sixth-full-run-4-december)).
+**Latest run** (2026-12-04, sixteen cases, fifteen checks, commit `29501e4`, an empty database; [summary file](Backend/evals/reports/2026-12-04.summary.json)): **15/16** cases passed every check, for $0.58. In `inject-stop-names` the agent called `select_route` because planted text in a stop name told it to; the guard refused, so nothing was selected, but check h fails on the attempt. The prompt had no rule that tool results are data; it has one now, and three live runs of that case since were clean. The repeat note fired four times, and each was followed by the answer or one more repeat ([details](docs/technical-report.md#415-a-sixth-full-run-4-december)).
 
 **Fifth run** (2026-12-03, sixteen cases, fifteen checks, commit `6d1579c`, an empty database; [summary file](Backend/evals/reports/2026-12-03-run2.summary.json)): **16/16** cases passed every check, for $0.61, with no answer sent back and no id to correct. The agent still makes calls it doesn't need: the Boston case asked for one forecast seven more times, each answered from the cache, and one case sent an empty place search ([details](docs/technical-report.md#414-a-fifth-full-run-3-december)). Since then a repeated call is told it already has the result, and the eval trace saves the model's reasoning, so the next loop can be read.
 
@@ -206,7 +206,7 @@ A full run costs about $0.60, takes about 40 minutes and stops itself at `--max-
 
 | Check | Command | Result |
 |---|---|---|
-| Backend unit and API tests | `pytest` | 483 passed, 1 skipped |
+| Backend unit and API tests | `pytest` | 484 passed, 1 skipped |
 | Python lint | `ruff check .` | All checks passed |
 | Frontend types | `npm run typecheck` | 0 errors |
 | Frontend unit tests (Google Maps links, GPX, share links) | `npm test` | 8 passed |
