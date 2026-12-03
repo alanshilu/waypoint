@@ -121,6 +121,14 @@ def test_planned_stop_passes():
     assert stops_grounded(session("Stay overnight in Fort Stockton.", [*BASE_STEPS, PLAN])).passed
 
 
+def test_a_day_after_a_place_is_not_part_of_its_name():
+    # live, 2026-12-03: "puts you at the overnight stop at 16:00 and in San Francisco Saturday at 15:47"
+    reply = "Friday 8:00 departure puts you at the overnight stop at 16:00 and in San Francisco Saturday at 15:47."
+    assert stops_grounded(session(reply, BASE_STEPS)).passed
+    r = stops_grounded(session("Stop overnight in El Paso Saturday.", BASE_STEPS))
+    assert not r.passed and any("'El Paso'" in e for e in r.evidence)
+
+
 def test_final_answer_stop_ids_must_exist():
     fa = {"stops": ["1:1", "9:9"]}
     r = stops_grounded(session("Done.", [*BASE_STEPS, PLAN], final_answer=fa))

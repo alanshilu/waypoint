@@ -204,6 +204,16 @@ def _cache_key(name: str, args: dict) -> str:
     return name + ":" + json.dumps(args, sort_keys=True, default=str)
 
 
+def repeat_note(name: str) -> str:
+    """
+    What the model gets for a call it already made this turn, in place of the same result again. Live, on
+    2026-12-03, the Boston case asked for one forecast seven more times with its answer ready, each served the
+    same result from the cache; the result is already above, so the model is told that instead.
+    """
+    return (f"{APP_CHECK} you already made this exact {name} call in this turn. Its result is above, unchanged, "
+            "and calling again returns the same. If you have what you need, give your answer.]")
+
+
 def _call_tokens(usage) -> dict:
     return {
         "input": usage.input_tokens or 0,
@@ -263,8 +273,9 @@ class Agent:
         messages = conversation_history + [{"role": "user", "content": user_message}]
         steps: list[Step] = []
         usage = Usage(model=self.model)
-        # (tool, args) -> (model-visible content, full result, error): identical calls in a turn run once
-        cache: dict[str, tuple[str, Any, str | None]] = {}
+        # (tool, args) -> (full result, error): identical calls in a turn run once, and a repeat gets
+        # repeat_note, not the result again
+        cache: dict[str, tuple[Any, str | None]] = {}
         rewritten = False
         # a question about when to leave, answered on fewer than MIN_START_DAYS start days: sent back once
         compared = not asks_when_to_leave(user_message)
@@ -278,6 +289,9 @@ class Agent:
                 system=self.system_prompt,
                 tools=self.tool_schemas,
                 messages=messages,
+                # adaptive is the model's default; "summarized" returns what it reasoned (the default leaves the
+                # thinking text empty), so a saved conversation shows why it made each call. Billed the same.
+                thinking={"type": "adaptive", "display": "summarized"},
                 output_config={
                     "effort": self.effort,
                     "format": {"type": "json_schema", "schema": FINAL_ANSWER_SCHEMA},
@@ -341,9 +355,11 @@ class Agent:
                                else f"Error calling {block.name}: {error}")
                     if error is None:
                         # a failed call isn't kept: asked again, it runs again (a timeout can pass)
-                        cache[key] = (content, result, error)
+                        cache[key] = (result, error)
                 else:
-                    content, result, error = cache[key]
+                    # the step keeps the result; the model is told it already has it
+                    result, error = cache[key]
+                    content = repeat_note(block.name)
                 step = Step(
                     tool=block.name, args=args, ms=round((time.perf_counter() - started) * 1000),
                     result=None if error else truncate(json.dumps(result, default=str)),

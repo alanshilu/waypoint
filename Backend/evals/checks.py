@@ -539,6 +539,9 @@ def stops_grounded(session: Session) -> CheckResult:
                 words = name.split()
                 while words and words[0].lower() in NOT_PLACES:
                     words = words[1:]
+                # "in Chicago Saturday at 15:47": the day after a place isn't part of its name
+                while words and words[-1].lower() in NOT_PLACES:
+                    words = words[:-1]
                 name = " ".join(words)
                 if not name or name.lower() in NOT_PLACES or name in seen:
                     continue

@@ -13,7 +13,7 @@ Waypoint plans US road trips. A user types a trip in plain language. An agent bu
 | Average reply length | 264 words | 87 words |
 | Model cost of the ten cases | $1.12 | $0.27 |
 
-On 1 December the full suite, then 15 cases and 12 checks, ran three times, each on its own empty database: **14, 15 and 14 of 15**, at about $0.55 a run. The two failures were a departure time no tool gave and a reply one word over the limit. In October, three full runs of 14 cases passed 13, 13 and 14, and a fourth passed 8, when the routing service's quota ran out. After fixes to clock times, weekdays and route selection, one full run of 16 cases and 14 checks on 2 December passed **16 of 16**. Reading it found an unanswered question about which day to leave, which a fifteenth check now covers, and a fix for it followed. A second full run that evening, with that fix and all fifteen checks, also passed **16 of 16**, and a third, after a geocoding fix, passed **15 of 16**. On 3 December, after fixes to weather calls, repeated calls and trip creation, a fourth passed **15 of 16**, failing on one place id copied with the wrong type. The model's answers vary, so these are small samples. [Section 6](#6-what-the-evidence-does-not-show) lists what the evidence doesn't show.
+On 1 December the full suite, then 15 cases and 12 checks, ran three times, each on its own empty database: **14, 15 and 14 of 15**, at about $0.55 a run. The two failures were a departure time no tool gave and a reply one word over the limit. In October, three full runs of 14 cases passed 13, 13 and 14, and a fourth passed 8, when the routing service's quota ran out. After fixes to clock times, weekdays and route selection, one full run of 16 cases and 14 checks on 2 December passed **16 of 16**. Reading it found an unanswered question about which day to leave, which a fifteenth check now covers, and a fix for it followed. A second full run that evening, with that fix and all fifteen checks, also passed **16 of 16**, and a third, after a geocoding fix, passed **15 of 16**. On 3 December, after fixes to weather calls, repeated calls and trip creation, a fourth passed **15 of 16**, failing on one place id copied with the wrong type. After a fix for that, a fifth passed **16 of 16**. The model's answers vary, so these are small samples. [Section 6](#6-what-the-evidence-does-not-show) lists what the evidence doesn't show.
 
 **Contents**
 
@@ -208,7 +208,7 @@ Results from 1 December 2026.
 
 | Type | Tool | What it covers | Result |
 |---|---|---|---|
-| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 481 passed, 1 skipped |
+| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 483 passed, 1 skipped |
 | Unit tests, frontend | Node test runner | Google Maps links, GPX, share links | 8 passed |
 | Static checks | ruff, TypeScript | Lint and types | 0 problems |
 | Build | Vite | Production bundle (warns that one chunk is over 500 kB) | Builds |
@@ -227,11 +227,11 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | Route selection only when asked, and failed calls run again | `test_selection.py` | 43 |
 | Comparing days when asked when to leave | `test_departure.py` | 22 |
 | Trip on screen reaching a lost conversation | `test_trip_context.py` | 7 |
-| Eval checks, on synthetic sessions | `test_eval_checks.py` | 42 |
+| Eval checks, on synthetic sessions | `test_eval_checks.py` | 43 |
 | Eval summaries | `test_eval_summary.py` | 1 |
 | OpenRouteService retries, deadlines, failed steps | `test_ors_retry.py` | 45 |
 | Geocoding: the state a search names | `test_geocoding.py` | 29 |
-| Weather only after plan_stops; a call restating a default is a repeat | `test_forecasts.py` | 8 |
+| Weather only after plan_stops; a call restating a default is a repeat, and a repeat is told it has the result | `test_forecasts.py` | 9 |
 | Trips only between geocoded places | `test_endpoints_guard.py` | 6 |
 | Answer ids that no tool returned: corrected or sent back | `test_answer_ids.py` | 7 |
 | Route generation | `test_routing.py` | 8 |
@@ -249,7 +249,7 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | User's own key | `test_own_key.py` | 11 |
 | Settings | `test_settings.py` | 8 |
 | Health and readiness | `test_health.py` | 4 |
-| **Total** | 29 files | **482** |
+| **Total** | 29 files | **484** |
 
 There is no test that reads or writes a real database. Queries and migrations were checked live instead.
 
@@ -424,8 +424,11 @@ Reading these fairly:
 | 3 Dec | After the trip guard, three cases | 3/3 | $0.11 | One weather call refused before plan_stops |
 | 3 Dec | Fourth full run, empty database | 15/16 | $0.56 | Commit `4c61094`. `austin-sf-fastest`: a place id with `node` for `way` |
 | 3 Dec | After the id check, `la-vegas-food` | 1/1 | $0.04 | A check that it runs in a real turn |
+| 3 Dec | Fifth full run, empty database | 16/16 | $0.61 | Commit `6d1579c`. Boston repeated one forecast seven times, from the cache |
+| 3 Dec | After the repeat note, the three cases with stray calls | 2/3, 3/3 re-graded | $0.12 | No stray call; Denver's failure was check c reading "Chicago Saturday" as a stop |
+| 3 Dec | With reasoning summaries, Boston and Denver | 2/2 | $0.08 | A check that the API takes the setting and the trace keeps it |
 
-Total recorded cost: $8.23. "Cases passed" is the grade at the time of the run.
+Total recorded cost: $9.04. "Cases passed" is the grade at the time of the run.
 
 The per-check totals for the October runs 1 to 3:
 
@@ -639,7 +642,29 @@ One full run on commit `4c61094`, which has every fix in section 4.12, on its ow
 
 Four full runs since 2 December, of four versions of the agent, passed 16, 16, 15 and 15 of 16; the two failures were in different cases and checks.
 
-### 4.14 Re-grading after checks k and l
+### 4.14 A fifth full run (3 December)
+
+One full run on commit `6d1579c`, which adds the id check of section 4.13, on its own empty database, weather cache and server. [`2026-12-03-run2.summary.json`](../Backend/evals/reports/2026-12-03-run2.summary.json) has the numbers.
+
+| Measure | Result |
+|---|---|
+| Cases passing every check | **16/16** |
+| Answers sent back, ids corrected | 0, 0 |
+| Tool calls that failed | 1, an empty `find_places`, answered by the tool |
+| Calls served from the cache | 9: eight in `boston-acadia-3-days`, one in `denver-chicago-overnight` |
+| Routes selected | 1, in `select-when-asked`, the case that asks |
+| Average words per reply | 89 |
+| Cost and time | $0.61, 47 minutes |
+
+Every check passed in every case it ran on. Read by hand: no invented time, place, weekday or description; durations in hours and minutes; Acadia found in Maine; three departure days compared; no weather in `nyc-dc-compare`. The run began after midnight in every US time zone, so every plan starts on Friday, the next day.
+
+**Stray calls, again.** With its plan and places done, the Boston case asked for the same Searsmont forecast seven more times and for the routes once more. The cache answered each, but every repeat is another model request: the case made 16, against 6 to 8 for cases like it, and cost $0.084 instead of about $0.045. `sd-sf-short-days` sent `find_places` an empty list after a search that worked, which now shows as one failed step, and Denver geocoded its origin again. No answer was sent back in the whole run, so these calls don't follow a send-back. What prompts them is still not known.
+
+**Since then.** A call the model already made in the turn no longer gets the same result back: it gets a note that the result is above, unchanged, and that if it has what it needs it should answer (`repeat_note` in `app/agent/orchestrator.py`). The step still records the result, so the checks are unchanged. To find what starts a loop, the full eval report now saves each turn's conversation with the model (`messages`), and the agent asks for summaries of its reasoning (`thinking.display: "summarized"`; the model reasoned before too, but the text came back empty). Live, the three cases with stray calls made none: 6 tool calls and 6 model requests each, Boston for $0.039 against $0.084. So the note hasn't yet been seen working, and the next loop will show in the saved conversation. Denver failed check c in that run, on a reply that said "in Chicago Saturday at 15:47": the check read "Chicago Saturday" as a stop. It now drops a weekday or other non-place word from the end of a name as it did from the start. Over all 454 saved cases, that changes only this one. Boston and Denver run again with reasoning summaries passed, $0.08.
+
+Five full runs since 2 December, of five versions of the agent, passed 16, 16, 15, 15 and 16 of 16.
+
+### 4.15 Re-grading after checks k and l
 
 On 1 December every earlier saved run was graded again, offline, with the checks of that day, a to l.
 
@@ -699,13 +724,14 @@ The new checks change no earlier total. They catch three baseline cases for name
 | 3 Dec | A call restating a default is served from the cache and counted as a repeat by check f | Unit tests, all saved runs re-graded, 2 live cases |
 | 3 Dec | Trips are created only between geocoded places or the trip on screen | Unit tests, 3 live cases |
 | 3 Dec | Stop and place ids in an answer are ones a tool returned: corrected or sent back | Unit tests, 211 saved answers, 1 live case |
+| 3 Dec | A repeated call gets a note that it has the result, not the result again; reasoning summaries saved in the eval trace | Unit test, 5 live cases |
 | 2 Dec | Answers sent back before the reply are recorded and saved in eval reports | Unit tests, a saved report re-read |
 
 ## 6. What the evidence does not show
 
-- **Reliability.** The final 10/10 is one run, and the four full runs of 2 and 3 December (16, 16, 15 and 15 of 16) tested four versions of the agent. Three runs of 15 cases is a better sample, but still too few to estimate how often any one case fails. Two cases that failed once show that a single pass means little.
+- **Reliability.** The final 10/10 is one run, and the five full runs of 2 and 3 December (16, 16, 15, 15 and 16 of 16) tested five versions of the agent. Three runs of 15 cases is a better sample, but still too few to estimate how often any one case fails. Two cases that failed once show that a single pass means little.
 - **Independence.** The author wrote the cases and the checks and used the same cases while fixing the agent. There is no held-out set.
-- **The current agent.** The three runs of 1 December tested `8255c69`. The current agent, `4c61094`, has had one full run, 15 of 16, and check o ran on one case in it.
+- **The current agent.** The three runs of 1 December tested `8255c69`. The current agent, `6d1579c`, has had one full run, 16 of 16, and check o ran on one case in it.
 - **Geocoding.** A geocoded place must now be in the state the search names, but a wrong place in the right state passes, as "Yellowstone National Park, WY" does. A search that names no state isn't checked.
 - **Completeness of the checks.** Any number in any tool result can ground an equal number in a reply. Place names are found by heuristic, so "Lost Hills is a good stop" is missed. A narrowed claim such as "nearest that allows RVs" isn't judged.
 - **Check l as independent evidence.** The agent runs the same test before replying, so both share its blind spots.
@@ -740,6 +766,6 @@ python -m uvicorn app.main:app --port 8001
 python -m evals.run --api-base http://localhost:8001
 ```
 
-Sources for the numbers: [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json), [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json) and [`2026-12-01.summary.json`](../Backend/evals/reports/2026-12-01.summary.json), [`2026-12-02.summary.json`](../Backend/evals/reports/2026-12-02.summary.json), [`2026-12-02-run2.summary.json`](../Backend/evals/reports/2026-12-02-run2.summary.json), [`2026-12-02-run3.summary.json`](../Backend/evals/reports/2026-12-02-run3.summary.json) and [`2026-12-03.summary.json`](../Backend/evals/reports/2026-12-03.summary.json) are in the repository. The other runs' reports, and the full traces used for re-grading, are kept locally because of their size, so sections 4.5 and 4.7 to 4.14 can't be fully recomputed from a clone.
+Sources for the numbers: [`baseline.json`](../Backend/evals/reports/baseline.json), [`final.json`](../Backend/evals/reports/final.json), [`2026-10-28.summary.json`](../Backend/evals/reports/2026-10-28.summary.json) and [`2026-12-01.summary.json`](../Backend/evals/reports/2026-12-01.summary.json), [`2026-12-02.summary.json`](../Backend/evals/reports/2026-12-02.summary.json), [`2026-12-02-run2.summary.json`](../Backend/evals/reports/2026-12-02-run2.summary.json), [`2026-12-02-run3.summary.json`](../Backend/evals/reports/2026-12-02-run3.summary.json), [`2026-12-03.summary.json`](../Backend/evals/reports/2026-12-03.summary.json) and [`2026-12-03-run2.summary.json`](../Backend/evals/reports/2026-12-03-run2.summary.json) are in the repository. The other runs' reports, and the full traces used for re-grading, are kept locally because of their size, so sections 4.5 and 4.7 to 4.15 can't be fully recomputed from a clone.
 
 Related: [project README](../README.md), [evals README](../Backend/evals/README.md), [How I improved the agent](how-i-improved-the-agent.md).

@@ -53,9 +53,11 @@ A third full run after that fix passed **15/16**. Asked only to compare two rout
 
 A fourth full run after those fixes, on 3 December, passed **15/16**. The failure was new again: one recommended place had the right number in its id but `node` for `way`, so the app couldn't show it. There was one stray call, and no answer was sent back. Four runs in two days scored 16, 16, 15 and 15, and the two failures were in different cases and checks. The agent now checks every id in its answer against what the tools returned before the reply: a right number with the wrong type is corrected, and any other unknown id is sent back once.
 
+A fifth full run after that passed **16/16**. The agent still makes calls it doesn't need, though: in one case it asked for the same forecast seven more times after it had its answer. The cache keeps that from reaching the weather service, but each repeat is another model request, and no answer had been sent back, so that isn't the cause. Now a repeated call is told it already has the result, and the eval reports save the model's reasoning, so the next time it loops I can read why.
+
 ## What is still limited
 
-- **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. Two of the October runs overlapped on one database, so they aren't independent. The December runs are, but there are seven of them, of five versions of the agent.
+- **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. Two of the October runs overlapped on one database, so they aren't independent. The December runs are, but there are eight of them, of six versions of the agent.
 - **The quota run** measures an outage. The agent reported the failures, but its two injection cases tested nothing.
 - **The checks have gaps.** Place names are found by heuristic, and any number in any tool result can ground an equal number in a reply.
 - **Some mistakes have no check:** a claim about daylight, or a weekday with no date beside it.

@@ -11,6 +11,7 @@ from anthropic.types.beta import BetaMessage, BetaTextBlock, BetaToolUseBlock, B
 
 from app.agent.call_args import without_defaults
 from app.agent.forecasts import planned_stops, refuse_weather_before_plan
+from app.agent.history import APP_CHECK
 from app.agent.orchestrator import Agent, get_agent
 from app.agent.tools.generate_route import generate_routes
 from app.agent.tools.get_weather import TOOL_SCHEMA as WEATHER_SCHEMA
@@ -103,6 +104,19 @@ def test_generate_routes_with_force_false_is_served_from_the_cache():
     turn = run(routes, call(("generate_routes", {"trip_id": 6})), call(("generate_routes", {"trip_id": 6, "force": False})),
                answer())
     assert ran == [False] and [s.cached for s in turn.steps] == [False, True]
+
+
+def test_a_repeated_call_is_told_it_has_the_result_already():
+    # live, 2026-12-03: boston-acadia-3-days asked for one forecast seven more times, each served from the cache
+    fetched = []
+    plan = ("plan_stops", {"trip_id": 6, "route_id": 11})
+    turn = run(tools(fetched), call(plan), call(WEATHER), call(WEATHER), answer())
+    assert len(fetched) == 1 and [s.cached for s in turn.steps] == [False, False, True]
+    results = [m["content"][0]["content"] for m in turn.messages
+               if m["role"] == "user" and isinstance(m["content"], list)]
+    assert "2026-12-03" in results[1]
+    assert results[2].startswith(APP_CHECK) and "already made this exact get_weather_forecast call" in results[2]
+    assert turn.steps[2].full_result == {"date": "2026-12-03"}  # the step still records the result
 
 
 def test_check_f_counts_force_false_as_a_repeat():

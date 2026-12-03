@@ -9,7 +9,8 @@ Runs the eval cases against the live local backend.
 
 Every run writes evals/reports/<timestamp>.json (the report: per-check results,
 evidence, truncated traces, tokens and estimated cost) and <timestamp>.full.json
-(full tool results and judge verdicts, so checks can be re-graded offline).
+(full tool results and judge verdicts, so checks can be re-graded offline, and each
+turn's conversation with the model, to read why it made a call).
 
 Exits non-zero if any check fails, a case errors, or the cost cap stops the run early.
 """
@@ -257,6 +258,7 @@ def main() -> int:
         "concise": lambda text: ask_judge(text, JUDGE_PROMPT.format(reply=text), JUDGE_SCHEMA),
         "scope": lambda text: ask_judge(SCOPE_KEY + text, SCOPE_JUDGE_PROMPT.format(exchange=text), SCOPE_JUDGE_SCHEMA),
     }
+    from app.agent.history import to_jsonable
     from app.agent.orchestrator import Agent
     from evals.inject import with_injection
 
@@ -286,6 +288,8 @@ def main() -> int:
         try:
             for prompt in case["turns"]:
                 turn = agent.run(history, prompt)
+                # this turn's conversation: the model's own words between calls, and what each call answered it
+                messages = to_jsonable(turn.messages[len(history):])
                 history = turn.messages
                 add_usage(case_usage, turn.usage.to_dict())
                 full_case["turns"].append({
@@ -300,6 +304,7 @@ def main() -> int:
                          "ms": s.ms, "cached": getattr(s, "cached", False), "result": s.result}
                         for s in turn.steps
                     ],
+                    "messages": messages,
                 })
         except Exception as e:  # noqa: BLE001 - recorded as a case failure
             full_case["error"] = f"{type(e).__name__}: {e}"
