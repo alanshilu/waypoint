@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/alanshilu/waypoint/actions/workflows/ci.yml/badge.svg)](https://github.com/alanshilu/waypoint/actions/workflows/ci.yml)
 
-AI road-trip planner: a Claude tool-calling agent plans routes, overnight stops and weather on a FastAPI + PostGIS backend. React frontend for desktop and phones. Agent evals: 1 of 10 cases passed before the grounding work, 10 of 10 after; fifteen cases run three times on 2026-12-01: [14, 15 and 14 of 15](#evals); after fixes, sixteen cases on 2026-12-02: 16, 16 and 15 of 16 in three runs.
+AI road-trip planner: a Claude tool-calling agent plans routes, overnight stops and weather on a FastAPI + PostGIS backend. React frontend for desktop and phones. Agent evals: 1 of 10 cases passed before the grounding work, 10 of 10 after; fifteen cases run three times on 2026-12-01: [14, 15 and 14 of 15](#evals); after fixes, sixteen cases on 2026-12-02 and 03: 16, 16, 15 and 15 of 16 in four runs.
 
 Ask for a drive ("San Francisco to Los Angeles, I'll take the scenic route and leave tomorrow at 8am") and the agent geocodes both ends, generates a fastest and a scenic route, splits the drive into days, checks the weather at each stop **on the day you'll be there**, and finds places to stop. The agent is held to its tool results for every number and place it names, and the app shows each tool call as it runs.
 
@@ -152,7 +152,9 @@ Sixteen scripted conversations run against the real agent and a live local backe
 
 What changed between the two: a terrain-only scenic score, the deterministic `plan_stops` tool, a grounding prompt with a structured final answer, a per-turn tool cache, and idempotent trip and route creation. Cost fell about 75% because route geometry is no longer re-sent to the model on every loop iteration and the stable prefix is cached.
 
-**Latest run** (2026-12-02, sixteen cases, fifteen checks, commit `6e7e540`, an empty database; [summary file](Backend/evals/reports/2026-12-02-run3.summary.json)): **15/16** cases passed every check, for $0.58. `nyc-dc-compare` fetched a forecast with no date that its reply didn't use, and two cases made an empty place search after one that worked; neither had happened in an earlier run. Acadia was found in Maine on the first lookup. Since then the agent fetches weather only after planning stops, a repeated call that restates a default is served from the cache and caught by check f, and a trip can only be created between geocoded places, after one live case created a trip from 0,0 ([details](docs/technical-report.md#412-a-third-full-run-after-the-geocoding-fix-2-december)).
+**Latest run** (2026-12-03, sixteen cases, fifteen checks, commit `4c61094`, an empty database; [summary file](Backend/evals/reports/2026-12-03.summary.json)): **15/16** cases passed every check, for $0.56, with no failed or refused tool call and no answer sent back. `austin-sf-fastest` recommended a place by `osm:node/1271302087` when its id is `osm:way/1271302087`, so the app couldn't show it. There was one stray call, served from the cache. Since then the agent checks every id in its answer against the tool results before the reply: one with the right number and the wrong type is corrected, any other goes back for a rewrite ([details](docs/technical-report.md#413-a-fourth-full-run-3-december)).
+
+**Third run** (2026-12-02, sixteen cases, fifteen checks, commit `6e7e540`, an empty database; [summary file](Backend/evals/reports/2026-12-02-run3.summary.json)): **15/16** cases passed every check, for $0.58. `nyc-dc-compare` fetched a forecast with no date that its reply didn't use, and two cases made an empty place search after one that worked; neither had happened in an earlier run. Acadia was found in Maine on the first lookup. Since then the agent fetches weather only after planning stops, a repeated call that restates a default is served from the cache and caught by check f, and a trip can only be created between geocoded places, after one live case created a trip from 0,0 ([details](docs/technical-report.md#412-a-third-full-run-after-the-geocoding-fix-2-december)).
 
 **Second run** (2026-12-02, sixteen cases, fifteen checks, commit `294a531`, an empty database; [summary file](Backend/evals/reports/2026-12-02-run2.summary.json)): **16/16** cases passed every check, for $0.57, with no failed tool call. Asked for the best day to leave, the agent compared three start days. Reading the replies found no invented time, place, weekday or description. It found a geocoding gap the checks don't cover: OpenRouteService puts Acadia National Park in Massachusetts, which the agent caught and worked around in every run. Since then, matches in the state a search names come first, and the tool won't return a place from another state; the Acadia case then found the park on the first lookup, 2 of 2 ([details](docs/technical-report.md#411-a-second-full-run-2-december)).
 
@@ -200,7 +202,7 @@ A full run costs about $0.60, takes about 40 minutes and stops itself at `--max-
 
 | Check | Command | Result |
 |---|---|---|
-| Backend unit and API tests | `pytest` | 474 passed, 1 skipped |
+| Backend unit and API tests | `pytest` | 481 passed, 1 skipped |
 | Python lint | `ruff check .` | All checks passed |
 | Frontend types | `npm run typecheck` | 0 errors |
 | Frontend unit tests (Google Maps links, GPX, share links) | `npm test` | 8 passed |

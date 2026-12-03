@@ -19,6 +19,7 @@ from typing import Any, NamedTuple, Protocol
 import anthropic
 
 from app.agent.answer import FINAL_ANSWER_SCHEMA, parse_final_answer, refusal_answer, render_reply
+from app.agent.answer_ids import correct_ids
 from app.agent.call_args import without_defaults
 from app.agent.departure import MIN_START_DAYS, asks_when_to_leave, compare_note, start_days
 from app.agent.grounding import ungrounded_places, ungrounded_times, wrong_weekdays
@@ -93,6 +94,8 @@ class AgentTurn:
     final_answer: dict | None = None
     # each answer sent back before the user saw one: why, after how many tool calls, and the draft
     sent_back: list[dict] = field(default_factory=list)
+    # ids in the answer put right before the user saw it: {"from": ..., "to": ...} (answer_ids.py)
+    id_fixes: list[dict] = field(default_factory=list)
 
 
 class ModelClients(Protocol):
@@ -153,12 +156,14 @@ class Unbacked(NamedTuple):
     places: list[str]
     times: list[str]
     weekdays: list[str]  # "Thursday, December 4 is a Friday"
+    ids: list[str]  # stop and place ids no tool result gives (answer_ids.py)
 
 
-def unbacked(answer: dict, messages: list) -> Unbacked:
+def unbacked(answer: dict, messages: list, unknown_ids: list[str] | None = None) -> Unbacked:
     reasons = [str(p.get("reason") or "") for p in answer.get("places") or [] if isinstance(p, dict)]
     text, given = "\n".join([render_reply(answer), *reasons]), _given(messages)
-    return Unbacked(ungrounded_places(text, given), ungrounded_times(text, given), wrong_weekdays(text, given))
+    return Unbacked(ungrounded_places(text, given), ungrounded_times(text, given), wrong_weekdays(text, given),
+                    list(unknown_ids or []))
 
 
 def rewrite_note(found: Unbacked) -> str:
@@ -168,6 +173,8 @@ def rewrite_note(found: Unbacked) -> str:
         note.append(f"no tool result or user message mentions {', '.join(found.places + found.times)}.")
     if found.weekdays:
         note.append(f"Wrong weekday: {'; '.join(found.weekdays)}.")
+    if found.ids:
+        note.append(f"No plan_stops or find_places result has the id {', '.join(found.ids)}.")
     note.append("The user has not seen your answer. Give it again in full, with this put right.")
     if found.places:
         note.append("Leave those names out: use the place names the tools returned, even where that is only a county.")
@@ -176,6 +183,8 @@ def rewrite_note(found: Unbacked) -> str:
                     "that rested on the others.")
     if found.weekdays:
         note.append("The date is what the tools gave: correct its weekday, and check that no other claim rested on it.")
+    if found.ids:
+        note.append("Copy each stop and place id exactly as the tool gave it, or leave that stop or place out.")
     return " ".join(note) + " Change nothing else.]"
 
 
@@ -260,6 +269,7 @@ class Agent:
         # a question about when to leave, answered on fewer than MIN_START_DAYS start days: sent back once
         compared = not asks_when_to_leave(user_message)
         sent_back: list[dict] = []
+        id_fixes: list[dict] = []
 
         for model_call in range(MAX_MODEL_CALLS_PER_TURN):
             response = client.beta.messages.create(
@@ -296,7 +306,12 @@ class Agent:
                                       "draft": answer})
                     messages.append({"role": "user", "content": compare_note(days)})
                     continue
-                found = unbacked(answer, messages)
+                # an id with the right number but the wrong type ("node" for "way") is put right silently
+                answer, fixed, unknown_ids = correct_ids(answer, messages)
+                if fixed:
+                    log.info("Corrected ids in the answer: %s", fixed)
+                    id_fixes += fixed
+                found = unbacked(answer, messages, unknown_ids)
                 if any(found) and not rewritten and model_call + 1 < MAX_MODEL_CALLS_PER_TURN:
                     # once: a second answer is shown as it is
                     rewritten = True
@@ -307,7 +322,7 @@ class Agent:
                     continue
                 if any(found):
                     log.warning("Answer still has something no tool backs: %s", found)
-                return AgentTurn(render_reply(answer), messages, steps, usage, answer, sent_back)
+                return AgentTurn(render_reply(answer), messages, steps, usage, answer, sent_back, id_fixes)
 
             tool_results = []
             for block in response.content:

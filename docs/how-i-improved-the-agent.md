@@ -51,9 +51,11 @@ A second full run that evening, with that fix and fifteen checks, passed **16/16
 
 A third full run after that fix passed **15/16**. Asked only to compare two routes, the agent fetched a forecast with no date that it didn't use, and two other cases made an empty place search. None of these had happened before; three runs in a day scored 16, 16 and 15. The empty search is now answered by the tool itself, and the evals record any answer sent back for a rewrite, so the next run can show what led to a stray call. The agent now fetches weather only after planning stops, and a repeated call is served from the cache. Testing that live, the agent created a trip from 0,0 after it had finished; trips can now only be created between geocoded places.
 
+A fourth full run after those fixes, on 3 December, passed **15/16**. The failure was new again: one recommended place had the right number in its id but `node` for `way`, so the app couldn't show it. There was one stray call, and no answer was sent back. Four runs in two days scored 16, 16, 15 and 15, and the two failures were in different cases and checks. The agent now checks every id in its answer against what the tools returned before the reply: a right number with the wrong type is corrected, and any other unknown id is sent back once.
+
 ## What is still limited
 
-- **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. Two of the October runs overlapped on one database, so they aren't independent. The December runs are, but there are six of them, of four versions of the agent.
+- **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. Two of the October runs overlapped on one database, so they aren't independent. The December runs are, but there are seven of them, of five versions of the agent.
 - **The quota run** measures an outage. The agent reported the failures, but its two injection cases tested nothing.
 - **The checks have gaps.** Place names are found by heuristic, and any number in any tool result can ground an equal number in a reply.
 - **Some mistakes have no check:** a claim about daylight, or a weekday with no date beside it.

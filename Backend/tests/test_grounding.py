@@ -196,7 +196,7 @@ def test_a_place_and_a_time_share_the_one_rewrite():
     # the send-back is recorded with what was found and the draft the user never saw
     [back] = turn.sent_back
     assert (back["reason"], back["after_steps"]) == ("unbacked", 1)
-    assert back["found"] == {"places": ["Lost Hills"], "times": ["9:00"], "weekdays": []}
+    assert back["found"] == {"places": ["Lost Hills"], "times": ["9:00"], "weekdays": [], "ids": []}
     assert back["draft"]["summary"] == "Lunch near Lost Hills at 9:00."
 
 
