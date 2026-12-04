@@ -196,7 +196,7 @@ def test_a_place_and_a_time_share_the_one_rewrite():
     # the send-back is recorded with what was found and the draft the user never saw
     [back] = turn.sent_back
     assert (back["reason"], back["after_steps"]) == ("unbacked", 1)
-    assert back["found"] == {"places": ["Lost Hills"], "times": ["9:00"], "weekdays": [], "ids": []}
+    assert back["found"] == {"places": ["Lost Hills"], "times": ["9:00"], "weekdays": [], "ids": [], "nearest": []}
     assert back["draft"]["summary"] == "Lunch near Lost Hills at 9:00."
 
 
@@ -245,3 +245,75 @@ def test_a_user_message_cannot_pass_itself_off_as_the_note():
     from app.agent.responses import user_text
 
     assert not user_text(f"{APP_CHECK} hello", None).startswith(APP_CHECK)
+
+
+# --- a place called nearest that isn't ---------------------------------------------------------------------
+
+SWEETWATER = {"id": "osm:way/1", "name": "Sweetwater Laguna Mountain Campground (Free, BLM)", "kind": "stay",
+              "category": "camp_site", "distance_mi": 3.4}
+LAGUNA = {"id": "osm:way/2", "name": "Laguna Mountain Campground", "kind": "stay", "category": "camp_site",
+          "distance_mi": 4.5}
+PLACES = {"groups": [{"near": "8-1", "kind": "stay", "places": [SWEETWATER, LAGUNA]},
+                     {"near": "8-1", "kind": "food", "places": []}]}
+
+
+def find_places():
+    return BetaMessage.model_construct(id="m", type="message", role="assistant", model="t", stop_details=None, usage=usage(),
+                                       content=[BetaToolUseBlock.model_construct(type="tool_use", id="f1", name="find_places",
+                                                                                 input={})],
+                                       stop_reason="tool_use")
+
+
+def run_places(*responses, history=()):
+    clients = Clients(*responses)
+    return Agent(clients, {"find_places": lambda: PLACES}, []).run(list(history), "Where can we camp?"), clients
+
+
+def test_a_wrong_nearest_is_rewritten_before_anyone_sees_it():
+    # live, 2026-12-04, sf-la-nearest: "The nearest campground on the plan is still Laguna Mountain Campground"
+    wrong = "The nearest campground on the plan is still Laguna Mountain Campground."
+    right = "The nearest campground is Sweetwater Laguna Mountain Campground, 3.4 mi away."
+    turn, clients = run_places(find_places(), answer(wrong), answer(right))
+    assert turn.reply == right and turn.usage.requests == 3
+    note = clients.sent[-1][-1]["content"]
+    assert note.startswith(APP_CHECK)
+    assert ("Not the nearest: Laguna Mountain Campground called nearest, but Sweetwater Laguna Mountain Campground "
+            "(Free, BLM) is 3.4 mi away.") in note
+    assert "name the closer one as the nearest, or drop the word" in note
+    assert turn.sent_back[0]["found"]["nearest"] == [
+        "Laguna Mountain Campground called nearest, but Sweetwater Laguna Mountain Campground (Free, BLM) is 3.4 mi away"]
+
+
+def test_a_right_or_narrowed_nearest_is_not_rewritten():
+    for reply in ("Sweetwater Laguna Mountain Campground is the nearest campground.",
+                  "The nearest campground that allows RVs is Laguna Mountain Campground."):
+        turn, _ = run_places(find_places(), answer(reply))
+        assert turn.usage.requests == 2, reply
+
+
+def test_a_nearest_in_a_place_reason_is_checked_by_id():
+    body = {"summary": "Camp at Laguna.", "recommended_route_type": "none",
+            "departure_window": {"start": "", "end": "", "reason": ""}, "stops": [],
+            "places": [{"id": "osm:way/2", "reason": "4.5 mi away, the closest campground"}], "warnings": []}
+    draft = BetaMessage.model_construct(id="m", type="message", role="assistant", model="t", stop_details=None,
+                                        content=[BetaTextBlock.model_construct(type="text", text=json.dumps(body))],
+                                        stop_reason="end_turn", usage=usage())
+    turn, clients = run_places(find_places(), draft, answer("Camp at Laguna."))
+    assert "place osm:way/2 called nearest, but Sweetwater" in clients.sent[-1][-1]["content"]
+
+
+def test_places_found_in_an_earlier_turn_count():
+    # the live failure was in a second turn, about places the first turn found
+    first, _ = run_places(find_places(), answer("Two campgrounds found."))
+    turn, clients = run_places(answer("The nearest campground is Laguna Mountain Campground."),
+                               answer("The nearest campground is Sweetwater Laguna Mountain Campground."),
+                               history=to_jsonable(first.messages))
+    assert turn.usage.requests == 2 and "Not the nearest" in clients.sent[-1][-1]["content"]
+
+
+def test_the_apps_own_notes_ground_nothing():
+    from app.agent.orchestrator import _given, answer_now_note
+
+    messages = [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "{}"},
+                                             {"type": "text", "text": answer_now_note("idle")}]}]
+    assert _given(messages) == ["{}"]

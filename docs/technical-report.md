@@ -160,7 +160,7 @@ sequenceDiagram
             A-->>U: step shown as done or failed
         else model gives its answer
             M-->>A: JSON in a fixed schema
-            Note over A: are all places, times and weekdays backed by the tools?
+            Note over A: are all places, times, weekdays and "nearest" claims backed by the tools?
             A->>M: if not, rewrite once
         end
     end
@@ -189,6 +189,7 @@ sequenceDiagram
 | Id filtering | A stop or place id that no tool returned is dropped from the map and lists | Code |
 | Failed calls | A tool that reports a failure is a failure, for the model and in the chat | Code |
 | Place-name, clock-time and weekday check | An answer with a place or a clock time nothing mentions, or a date with another day's weekday, is rewritten once | Code, by heuristic for places |
+| "Nearest" check | A place called the nearest or closest when its search found a closer one of that kind is rewritten once, with the closer one named | Code, by heuristic over the wording |
 | Route selection | `select_route` runs only if the user asked for a route to be selected | Code, by heuristic over the user's words |
 | Departure days | Asked when to leave, an answer resting on one start day is sent back once to plan more | Code, by heuristic over the user's words |
 | Prompt rules | Numbers, dates and names only from tool results; no score scales; "nearest" only when it is | Model follows instructions |
@@ -208,7 +209,7 @@ Results from 1 December 2026.
 
 | Type | Tool | What it covers | Result |
 |---|---|---|---|
-| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 489 passed, 1 skipped |
+| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 494 passed, 1 skipped |
 | Unit tests, frontend | Node test runner | Google Maps links, GPX, share links | 8 passed |
 | Static checks | ruff, TypeScript | Lint and types | 0 problems |
 | Build | Vite | Production bundle (warns that one chunk is over 500 kB) | Builds |
@@ -223,7 +224,7 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | Area | File | Tests |
 |---|---|---|
 | Agent API: sessions, streaming, timeouts, errors | `test_agent_api.py` | 16 |
-| Place names and clock times no tool returned, wrong weekdays, and the rewrite | `test_grounding.py` | 63 |
+| Place names and clock times no tool returned, wrong weekdays, a wrong "nearest", and the rewrite | `test_grounding.py` | 68 |
 | Route selection only when asked, and failed calls run again; tool results are data | `test_selection.py` | 44 |
 | Comparing days when asked when to leave | `test_departure.py` | 22 |
 | Trip on screen reaching a lost conversation | `test_trip_context.py` | 7 |
@@ -249,7 +250,7 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | User's own key | `test_own_key.py` | 11 |
 | Settings | `test_settings.py` | 8 |
 | Health and readiness | `test_health.py` | 4 |
-| **Total** | 29 files | **490** |
+| **Total** | 29 files | **495** |
 
 There is no test that reads or writes a real database. Queries and migrations were checked live instead.
 
@@ -436,8 +437,9 @@ Reading these fairly:
 | 4 Dec | Eleventh full run, same version | 16/16 | $0.57 | One answer sent back, Denver |
 | 4 Dec | Twelfth full run, same version | 15/16 | $0.58 | `sf-la-nearest` called a campground nearest when another was closer |
 | 4 Dec | After the no-tools rule: the seven cases with repeats or failures in runs 8 to 12 | 7/7 | $0.31 | Boston repeated a forecast twice; the next call had no tools, and it answered |
+| 4 Dec | After the "nearest" check: six cases that recommend places | 6/6 | $0.27 | Nothing sent back; no reply said "nearest" |
 
-Total recorded cost: $13.55, which leaves out the requests of the ninth run's turn that stopped with an error. "Cases passed" is the grade at the time of the run.
+Total recorded cost: $13.82, which leaves out the requests of the ninth run's turn that stopped with an error. "Cases passed" is the grade at the time of the run.
 
 The per-check totals for the October runs 1 to 3:
 
@@ -739,6 +741,8 @@ Over the six runs of `764b3cb`, 94 of 96 case-runs passed every check, 2.1%. Wit
 
 **Fixed since.** A loop now ends in an answer. After two model calls in a row whose every tool call was a repeat or was refused, the next call has no tools, with a note saying why, so the model must answer from what it has. The 20th call has no tools either, so a turn no longer ends in an error for running out of calls. And when a turn does fail, on a network or API error, the agent hands back what it did so far, and the eval saves that turn's conversation and tokens. A live check confirmed that the API takes a call with no tools alongside adaptive thinking and the fixed answer format. The seven cases with repeats or failures in runs 8 to 12 then passed 7/7 for $0.31. In Boston the agent asked for one forecast twice more after it had it; the next call had no tools, and the reply was complete. None of the other six reached the rule.
 
+**Also fixed.** A wrong "nearest" is now caught before the user sees it. Check k's rules moved into the agent (`app/agent/nearest.py`): before the reply goes out, each "nearest" or "closest" in it, or in a place's reason, is tested against every `find_places` group in the conversation, including earlier turns', as in run 12. If a closer place of that kind was found, the answer is sent back once, naming it. Check k now calls the same code, and re-grading all 708 saved cases gave the same result as before for every one. Run on the 292 saved turns that keep their conversation, the agent's check fires only on run 12's reply. Six live cases that recommend places then passed 6/6 for $0.27 with nothing sent back, but none of their replies said "nearest", so they show only that the check stays out of the way.
+
 Twelve full runs since 2 December, of seven versions of the agent, passed 16, 16, 15, 15, 16, 15, 16, 16, 15, 16, 16 and 15 of 16.
 
 ### 4.18 Re-grading after checks k and l
@@ -804,6 +808,7 @@ The new checks change no earlier total. They catch three baseline cases for name
 | 3 Dec | A repeated call gets a note that it has the result, not the result again; reasoning summaries saved in the eval trace | Unit test, 5 live cases |
 | 4 Dec | The prompt says tool results are data, never instructions; the selection guard's refusal says so too | Unit tests, 7 live cases |
 | 4 Dec | After two model calls in a row that ask only for repeats or refused calls, and on the last of 20, the model gets no tools, so the turn ends in an answer; the eval keeps a failed turn's conversation and tokens | Unit tests, a live API check, 7 live cases |
+| 4 Dec | A place called the nearest or closest when its search found a closer one of that kind is sent back once, naming the closer one; check k uses the same code | Unit tests, 708 saved cases re-graded, 6 live cases |
 | 2 Dec | Answers sent back before the reply are recorded and saved in eval reports | Unit tests, a saved report re-read |
 
 ## 6. What the evidence does not show
@@ -813,7 +818,7 @@ The new checks change no earlier total. They catch three baseline cases for name
 - **The current agent.** The three runs of 1 December tested `8255c69`. The current agent, `764b3cb`, has had six full runs, 94 of 96 case-runs, and check o ran on one case in each.
 - **Geocoding.** A geocoded place must now be in the state the search names, but a wrong place in the right state passes, as "Yellowstone National Park, WY" does. A search that names no state isn't checked.
 - **Completeness of the checks.** Any number in any tool result can ground an equal number in a reply. Place names are found by heuristic, so "Lost Hills is a good stop" is missed. A narrowed claim such as "nearest that allows RVs" isn't judged.
-- **Check l as independent evidence.** The agent runs the same test before replying, so both share its blind spots.
+- **Checks k and l as independent evidence.** The agent runs the same tests before replying, so they share its blind spots, and a failure of either now means a wrong claim survived its rewrite.
 - **Selecting a route.** Whether the user asked is read from their words, so an unusual wording can be refused; the agent can then offer, and a "yes" goes through. One case tests that a route is selected when asked, with one wording.
 - **Weekdays and daylight.** A weekday with no date beside it isn't checked. No check reads daylight claims.
 - **Quality of advice.** The evals test whether claims are backed and concise, not whether the trip is a good one. Check o now covers one kind of unhelpful answer, a question about which day to leave answered on one day. Others aren't covered.

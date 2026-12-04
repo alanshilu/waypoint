@@ -25,6 +25,7 @@ from app.agent.departure import MIN_START_DAYS, asks_when_to_leave, compare_note
 from app.agent.grounding import ungrounded_places, ungrounded_times, wrong_weekdays
 from app.agent.history import APP_CHECK
 from app.agent.model_view import model_view, truncate
+from app.agent.nearest import place_groups, wrong_nearest
 from app.agent.prompt import SYSTEM_PROMPT
 from app.agent.endpoints import refuse_unknown_endpoints
 from app.agent.forecasts import refuse_weather_before_plan
@@ -152,6 +153,8 @@ def _given(messages: list) -> list[str]:
         for block in content:
             if isinstance(block, dict) and not block.get("is_error"):
                 text = block.get("content") if block.get("type") == "tool_result" else block.get("text")
+                if isinstance(text, str) and text.startswith(APP_CHECK):
+                    continue  # the app's own notes (a repeat, no tools) back nothing
                 out.append(text if isinstance(text, str) else json.dumps(text, default=str))
     return out
 
@@ -163,13 +166,17 @@ class Unbacked(NamedTuple):
     times: list[str]
     weekdays: list[str]  # "Thursday, December 4 is a Friday"
     ids: list[str]  # stop and place ids no tool result gives (answer_ids.py)
+    # "X called nearest, but Y is 3.4 mi away" (nearest.py)
+    nearest: list[str]
 
 
 def unbacked(answer: dict, messages: list, unknown_ids: list[str] | None = None) -> Unbacked:
-    reasons = [str(p.get("reason") or "") for p in answer.get("places") or [] if isinstance(p, dict)]
-    text, given = "\n".join([render_reply(answer), *reasons]), _given(messages)
+    places = [p for p in answer.get("places") or [] if isinstance(p, dict)]
+    reply = render_reply(answer)
+    text, given = "\n".join([reply, *(str(p.get("reason") or "") for p in places)]), _given(messages)
+    wrong, _ = wrong_nearest(reply, places, place_groups(messages))
     return Unbacked(ungrounded_places(text, given), ungrounded_times(text, given), wrong_weekdays(text, given),
-                    list(unknown_ids or []))
+                    list(unknown_ids or []), list(dict.fromkeys(w.describe() for w in wrong)))
 
 
 def rewrite_note(found: Unbacked) -> str:
@@ -181,6 +188,8 @@ def rewrite_note(found: Unbacked) -> str:
         note.append(f"Wrong weekday: {'; '.join(found.weekdays)}.")
     if found.ids:
         note.append(f"No plan_stops or find_places result has the id {', '.join(found.ids)}.")
+    if found.nearest:
+        note.append(f"Not the nearest: {'; '.join(found.nearest)}.")
     note.append("The user has not seen your answer. Give it again in full, with this put right.")
     if found.places:
         note.append("Leave those names out: use the place names the tools returned, even where that is only a county.")
@@ -191,6 +200,9 @@ def rewrite_note(found: Unbacked) -> str:
         note.append("The date is what the tools gave: correct its weekday, and check that no other claim rested on it.")
     if found.ids:
         note.append("Copy each stop and place id exactly as the tool gave it, or leave that stop or place out.")
+    if found.nearest:
+        note.append("Call a place the nearest or closest only if no place of that kind in its search is closer: "
+                    "name the closer one as the nearest, or drop the word.")
     return " ".join(note) + " Change nothing else.]"
 
 
