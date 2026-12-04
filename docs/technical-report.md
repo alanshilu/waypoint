@@ -440,8 +440,9 @@ Reading these fairly:
 | 4 Dec | After the "nearest" check: six cases that recommend places | 6/6 | $0.27 | Nothing sent back; no reply said "nearest" |
 | 4 Dec | °F, first try: the unit in the forecast data the model sees; four weather cases, three runs | 12/12 | $0.46 | °F in every reply, but Las Vegas fetched forecasts on its own and repeated them in 2 of 3 runs; reverted |
 | 4 Dec | °F in the prompt only: Las Vegas, Denver and Boston, three runs | 9/9 | $0.34 | °F in every reply; no repeated call; Las Vegas back to using plan_stops' forecast |
+| 4 Dec | With a Geoapify key: the eight cases that search for places | 8/8 | $0.37 | 5 of 33 place searches empty, against 74 of 166 in runs 8 to 12; none fell back |
 
-Total recorded cost: $14.62, which leaves out the requests of the ninth run's turn that stopped with an error. "Cases passed" is the grade at the time of the run.
+Total recorded cost: $14.99, which leaves out the requests of the ninth run's turn that stopped with an error. "Cases passed" is the grade at the time of the run.
 
 The per-check totals for the October runs 1 to 3:
 
@@ -747,6 +748,8 @@ Over the six runs of `764b3cb`, 94 of 96 case-runs passed every check, 2.1%. Wit
 
 **And °F.** Replies sometimes gave a temperature with no unit ("a high of 51.8"), because the forecasts the model sees are bare numbers. The first fix put the unit into that data, as "51.8°F" and then as a `temp_unit` beside the numbers. Every reply then had °F, but the Las Vegas case, which in 22 saved runs had always read its forecast from `plan_stops`, now fetched forecasts of its own and repeated them in 2 of 3 runs; the no-tools rule ended each loop. A change to what the model sees can change what it does, so the data went back as it was. Every forecast the agent gets is in °F (the weather service's default, which a test now checks), so the prompt says so instead: temperatures in tool results are in °F, and each is written with °F. In three runs of Las Vegas, Denver and Boston, 9/9 passed, every temperature had °F, no call was repeated, and Las Vegas used `plan_stops`' forecast as before.
 
+**And the place search.** Every full run so far had no Geoapify key, so place searches went to the free public Overpass servers, then to OpenRouteService over a small area when those failed. In runs 8 to 12, the eight cases that search for places got no place back from 74 of their 166 searches (45%), 86 searches fell back to a smaller area, and a `find_places` call took a median of 35 s (the longest 96 s). With a free Geoapify key in the backend's environment and no code change, those eight cases passed 8/8 for $0.37: 5 of 33 searches came back empty (15%), none fell back, and a call took a median of 7.3 s (the longest 9.6 s). The five empty ones are real gaps, not failures: all in rural central California (the Kern County and San Benito County stops), where the full 12 to 15 mi radius was searched and nothing is listed. Replies named a place to stay where they had said none was found, such as a hotel for each night of the Boston trip. This is one run of eight cases. The one refused call was `select_route` after "backroads", which the guard stopped as before.
+
 Twelve full runs since 2 December, of seven versions of the agent, passed 16, 16, 15, 15, 16, 15, 16, 16, 15, 16, 16 and 15 of 16.
 
 ### 4.18 Re-grading after checks k and l
@@ -832,7 +835,7 @@ The new checks change no earlier total. They catch three baseline cases for name
 - **Real devices.** Phone layouts were checked in Chromium's emulation only.
 - **Stray calls.** The agent sometimes makes a call it doesn't need after it has what it needs. The cache and the guards keep these from doing anything, but a refused one shows in the chat as a failed step. Since 3 December a repeat gets a note instead of the result; in the sixth run each of the four was followed by the answer or by one more repeat, and the seventh had none. In the five runs after, it fired twelve times, three of them in a row in one case, and in one run a case most likely looped until it ran out of model requests (section 4.17). Two such calls in a row now take the tools away for the next call, so the model answers.
 - **Failed turns.** Running out of model calls no longer ends a turn in an error, but a network or API error still does; the eval now keeps that turn's conversation and tokens. The no-tools rule has fired once live, in seven cases, so how often it cuts off a call the model needed is not known.
-- **Outside data.** OpenStreetMap facts can be missing or old. Stop planning assumes a steady pace and the origin's time zone.
+- **Outside data.** OpenStreetMap facts can be missing or old. The full runs searched for places without a Geoapify key, through the free public Overpass servers, which failed often enough to leave 45% of searches empty; one run of the place cases with a key left 15% empty. The key is set per machine, outside the repository. Stop planning assumes a steady pace and the origin's time zone.
 
 The next steps that would add the most evidence: a held-out set of cases, more full runs of the current agent, and repeat runs after each change to the agent.
 

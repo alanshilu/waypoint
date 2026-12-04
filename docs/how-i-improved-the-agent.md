@@ -65,6 +65,8 @@ The wrong "nearest" had only been caught by the evals. Now the agent runs that c
 
 The missing °F taught me something. Putting the unit into the forecast data fixed the replies, but the Las Vegas case, which had always used the forecast from its trip plan, started fetching forecasts itself and repeating them. Changing what the model sees changed what it did. I reverted that and put one line in the prompt instead; nine live runs had °F everywhere and no repeats.
 
+The biggest gain left was not in the agent at all. Every run had searched for places through free public servers, and 45% of searches came back empty, so replies kept saying no lodging was found. The backend already supported Geoapify's free plan; it only needed a key. With one, the same cases left 15% of searches empty, all at rural stops with nothing listed, and each search took seconds instead of half a minute.
+
 ## What is still limited
 
 - **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. Two of the October runs overlapped on one database, so they aren't independent. The December runs are, but there are fifteen of them, of eight versions of the agent, six of the last one.

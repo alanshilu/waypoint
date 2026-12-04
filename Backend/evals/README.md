@@ -225,3 +225,7 @@ Fixed since: after two model calls in a row that ask only for repeats or refused
 Also fixed: check k's rules are now the agent's own (`app/agent/nearest.py`). A place called the nearest when its search found a closer one is sent back once before the user sees it, with the closer place named. Check k calls the same code; re-grading all 708 saved cases changed none, and on the 292 saved turns with their conversation the agent's check fires only on run 12's reply. Six live place cases: 6/6 ($0.27), nothing sent back.
 
 And °F: the prompt says temperatures in tool results are in °F and to write each with °F. Putting the unit into the forecast data instead gave °F too, but made Las Vegas fetch and repeat forecasts in 2 of 3 runs, so that was reverted. Prompt only, Las Vegas, Denver and Boston three times: 9/9 ($0.34), °F in every reply, no repeated call.
+
+## With a Geoapify key, 2026-12-04
+
+Every earlier full run had no `GEOAPIFY_API_KEY`, so places came from the public Overpass servers. With a key and no code change, the eight cases that search for places passed **8/8** ($0.37). 5 of 33 place searches came back empty, against 74 of 166 for the same cases in runs 8 to 12, none fell back to a smaller area (86 before), and a `find_places` call took a median of 7.3 s (35 s before). The five empty searches are rural central California stops where the full radius was searched and nothing is listed.
