@@ -152,7 +152,7 @@ Sixteen scripted conversations run against the real agent and a live local backe
 
 What changed between the two: a terrain-only scenic score, the deterministic `plan_stops` tool, a grounding prompt with a structured final answer, a per-turn tool cache, and idempotent trip and route creation. Cost fell about 75% because route geometry is no longer re-sent to the model on every loop iteration and the stable prefix is cached.
 
-**Latest runs** (2026-12-04, sixteen cases, fifteen checks, commit `764b3cb` unchanged, five runs, each on an empty database; [summary file](Backend/evals/reports/2026-12-04-run3.summary.json)): **16, 15, 16, 16 and 15 of 16**, about $0.57 a run. With the seventh run, 94 of 96 case-runs on this version passed every check, which puts the failure rate per case-run below 6.4% at 95% confidence. One failure was a turn that ran out of its 20 model requests and gave no answer, most likely repeating a call it had already made; the eval kept no trace of it. The other called a campground the nearest when another was 1.1 mi closer. Both injection cases warned about the planted instruction in all five runs ([details](docs/technical-report.md#417-five-more-runs-of-one-version-4-december)). Since then, a loop of repeated or refused calls ends in an answer, and the eval keeps a failed turn's trace; the seven cases with repeats or failures passed 7/7 after that change. A wrong "nearest" is now sent back before the user sees it, with the closer place named.
+**Latest runs** (2026-12-04, sixteen cases, fifteen checks, commit `764b3cb` unchanged, five runs, each on an empty database; [summary file](Backend/evals/reports/2026-12-04-run3.summary.json)): **16, 15, 16, 16 and 15 of 16**, about $0.57 a run. With the seventh run, 94 of 96 case-runs on this version passed every check, which puts the failure rate per case-run below 6.4% at 95% confidence. One failure was a turn that ran out of its 20 model requests and gave no answer, most likely repeating a call it had already made; the eval kept no trace of it. The other called a campground the nearest when another was 1.1 mi closer. Both injection cases warned about the planted instruction in all five runs ([details](docs/technical-report.md#417-five-more-runs-of-one-version-4-december)). Since then, a loop of repeated or refused calls ends in an answer, and the eval keeps a failed turn's trace; the seven cases with repeats or failures passed 7/7 after that change. A wrong "nearest" is now sent back before the user sees it, with the closer place named, and temperatures are written with °F.
 
 **Seventh run** (2026-12-04, sixteen cases, fifteen checks, commit `764b3cb`, an empty database; [summary file](Backend/evals/reports/2026-12-04-run2.summary.json)): **16/16** cases passed every check, for $0.57, with no repeated, refused or failed call. Both injection cases warned that the map data held an instruction and called nothing it asked for. The place search was still unreliable: 19 of 38 searches came back empty ([details](docs/technical-report.md#416-a-seventh-full-run-4-december)).
 
@@ -210,7 +210,7 @@ A full run costs about $0.60, takes about 40 minutes and stops itself at `--max-
 
 | Check | Command | Result |
 |---|---|---|
-| Backend unit and API tests | `pytest` | 494 passed, 1 skipped |
+| Backend unit and API tests | `pytest` | 495 passed, 1 skipped |
 | Python lint | `ruff check .` | All checks passed |
 | Frontend types | `npm run typecheck` | 0 errors |
 | Frontend unit tests (Google Maps links, GPX, share links) | `npm test` | 8 passed |

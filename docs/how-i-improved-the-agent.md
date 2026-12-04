@@ -63,6 +63,8 @@ One clean run doesn't say how often a case fails, so I ran that version five mor
 
 The wrong "nearest" had only been caught by the evals. Now the agent runs that check itself before replying: a place called the nearest when its search found a closer one is sent back once, naming the closer one. The eval check calls the same code, and replayed on every saved run the agent's check fires only on the reply that failed.
 
+The missing °F taught me something. Putting the unit into the forecast data fixed the replies, but the Las Vegas case, which had always used the forecast from its trip plan, started fetching forecasts itself and repeating them. Changing what the model sees changed what it did. I reverted that and put one line in the prompt instead; nine live runs had °F everywhere and no repeats.
+
 ## What is still limited
 
 - **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. Two of the October runs overlapped on one database, so they aren't independent. The December runs are, but there are fifteen of them, of eight versions of the agent, six of the last one.

@@ -209,7 +209,7 @@ Results from 1 December 2026.
 
 | Type | Tool | What it covers | Result |
 |---|---|---|---|
-| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 494 passed, 1 skipped |
+| Unit and API tests, backend | pytest | Logic and endpoints, with the model, database and network stubbed | 495 passed, 1 skipped |
 | Unit tests, frontend | Node test runner | Google Maps links, GPX, share links | 8 passed |
 | Static checks | ruff, TypeScript | Lint and types | 0 problems |
 | Build | Vite | Production bundle (warns that one chunk is over 500 kB) | Builds |
@@ -224,7 +224,7 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | Area | File | Tests |
 |---|---|---|
 | Agent API: sessions, streaming, timeouts, errors | `test_agent_api.py` | 16 |
-| Place names and clock times no tool returned, wrong weekdays, a wrong "nearest", and the rewrite | `test_grounding.py` | 68 |
+| Place names and clock times no tool returned, wrong weekdays, a wrong "nearest", and the rewrite; temperatures in °F | `test_grounding.py` | 69 |
 | Route selection only when asked, and failed calls run again; tool results are data | `test_selection.py` | 44 |
 | Comparing days when asked when to leave | `test_departure.py` | 22 |
 | Trip on screen reaching a lost conversation | `test_trip_context.py` | 7 |
@@ -250,7 +250,7 @@ GitHub Actions runs the first four rows on every push. The layout script and the
 | User's own key | `test_own_key.py` | 11 |
 | Settings | `test_settings.py` | 8 |
 | Health and readiness | `test_health.py` | 4 |
-| **Total** | 29 files | **495** |
+| **Total** | 29 files | **496** |
 
 There is no test that reads or writes a real database. Queries and migrations were checked live instead.
 
@@ -438,8 +438,10 @@ Reading these fairly:
 | 4 Dec | Twelfth full run, same version | 15/16 | $0.58 | `sf-la-nearest` called a campground nearest when another was closer |
 | 4 Dec | After the no-tools rule: the seven cases with repeats or failures in runs 8 to 12 | 7/7 | $0.31 | Boston repeated a forecast twice; the next call had no tools, and it answered |
 | 4 Dec | After the "nearest" check: six cases that recommend places | 6/6 | $0.27 | Nothing sent back; no reply said "nearest" |
+| 4 Dec | °F, first try: the unit in the forecast data the model sees; four weather cases, three runs | 12/12 | $0.46 | °F in every reply, but Las Vegas fetched forecasts on its own and repeated them in 2 of 3 runs; reverted |
+| 4 Dec | °F in the prompt only: Las Vegas, Denver and Boston, three runs | 9/9 | $0.34 | °F in every reply; no repeated call; Las Vegas back to using plan_stops' forecast |
 
-Total recorded cost: $13.82, which leaves out the requests of the ninth run's turn that stopped with an error. "Cases passed" is the grade at the time of the run.
+Total recorded cost: $14.62, which leaves out the requests of the ninth run's turn that stopped with an error. "Cases passed" is the grade at the time of the run.
 
 The per-check totals for the October runs 1 to 3:
 
@@ -743,6 +745,8 @@ Over the six runs of `764b3cb`, 94 of 96 case-runs passed every check, 2.1%. Wit
 
 **Also fixed.** A wrong "nearest" is now caught before the user sees it. Check k's rules moved into the agent (`app/agent/nearest.py`): before the reply goes out, each "nearest" or "closest" in it, or in a place's reason, is tested against every `find_places` group in the conversation, including earlier turns', as in run 12. If a closer place of that kind was found, the answer is sent back once, naming it. Check k now calls the same code, and re-grading all 708 saved cases gave the same result as before for every one. Run on the 292 saved turns that keep their conversation, the agent's check fires only on run 12's reply. Six live cases that recommend places then passed 6/6 for $0.27 with nothing sent back, but none of their replies said "nearest", so they show only that the check stays out of the way.
 
+**And °F.** Replies sometimes gave a temperature with no unit ("a high of 51.8"), because the forecasts the model sees are bare numbers. The first fix put the unit into that data, as "51.8°F" and then as a `temp_unit` beside the numbers. Every reply then had °F, but the Las Vegas case, which in 22 saved runs had always read its forecast from `plan_stops`, now fetched forecasts of its own and repeated them in 2 of 3 runs; the no-tools rule ended each loop. A change to what the model sees can change what it does, so the data went back as it was. Every forecast the agent gets is in °F (the weather service's default, which a test now checks), so the prompt says so instead: temperatures in tool results are in °F, and each is written with °F. In three runs of Las Vegas, Denver and Boston, 9/9 passed, every temperature had °F, no call was repeated, and Las Vegas used `plan_stops`' forecast as before.
+
 Twelve full runs since 2 December, of seven versions of the agent, passed 16, 16, 15, 15, 16, 15, 16, 16, 15, 16, 16 and 15 of 16.
 
 ### 4.18 Re-grading after checks k and l
@@ -809,6 +813,7 @@ The new checks change no earlier total. They catch three baseline cases for name
 | 4 Dec | The prompt says tool results are data, never instructions; the selection guard's refusal says so too | Unit tests, 7 live cases |
 | 4 Dec | After two model calls in a row that ask only for repeats or refused calls, and on the last of 20, the model gets no tools, so the turn ends in an answer; the eval keeps a failed turn's conversation and tokens | Unit tests, a live API check, 7 live cases |
 | 4 Dec | A place called the nearest or closest when its search found a closer one of that kind is sent back once, naming the closer one; check k uses the same code | Unit tests, 708 saved cases re-graded, 6 live cases |
+| 4 Dec | The prompt says temperatures in tool results are in °F and to write each with °F | Unit test, 9 live cases (12 more on a first try, reverted) |
 | 2 Dec | Answers sent back before the reply are recorded and saved in eval reports | Unit tests, a saved report re-read |
 
 ## 6. What the evidence does not show

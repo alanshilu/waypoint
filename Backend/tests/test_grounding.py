@@ -1,5 +1,6 @@
 """Place names and clock times no tool returned, and wrong weekdays: finding them, and the agent's one rewrite."""
 
+import inspect
 import json
 from contextlib import nullcontext
 from datetime import date
@@ -309,6 +310,18 @@ def test_places_found_in_an_earlier_turn_count():
                                answer("The nearest campground is Sweetwater Laguna Mountain Campground."),
                                history=to_jsonable(first.messages))
     assert turn.usage.requests == 2 and "Not the nearest" in clients.sent[-1][-1]["content"]
+
+
+def test_the_prompt_says_temperatures_are_fahrenheit():
+    # live, 2026-12-04: replies said "a high of 51.8" with no unit. Every forecast the agent gets is in °F (the
+    # weather service's default); the tool results stay as they were, since putting the unit in them made the
+    # Las Vegas case fetch and repeat forecasts it had never asked for
+    from app.agent.prompt import SYSTEM_PROMPT
+    from app.services import nws, weather_service
+
+    assert "Temperatures in tool results are in °F: write each one with °F" in SYSTEM_PROMPT
+    for fetch in (weather_service.get_forecast, weather_service.get_forecast_for_date, nws.daily_forecast):
+        assert inspect.signature(fetch).parameters["units"].default == "fahrenheit"
 
 
 def test_the_apps_own_notes_ground_nothing():
