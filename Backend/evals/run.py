@@ -146,6 +146,29 @@ def grade(case: dict, full_case: dict, judges: dict) -> dict:
     return out
 
 
+def turn_record(prompt: str, turn, history: list) -> dict:
+    """A turn as the full report keeps it. history: the messages before this turn."""
+    from app.agent.history import to_jsonable
+
+    return {
+        "prompt": prompt,
+        "reply": turn.reply,
+        "final_answer": getattr(turn, "final_answer", None),
+        # answers sent back before the reply (with each draft), to tell what followed a send-back
+        "sent_back": getattr(turn, "sent_back", []),
+        "id_fixes": getattr(turn, "id_fixes", []),
+        # model calls made without tools to end a loop of repeats or refusals, or at the call limit
+        "tools_withheld": getattr(turn, "tools_withheld", []),
+        "steps": [
+            {"tool": s.tool, "args": s.args, "full_result": s.full_result, "error": s.error,
+             "ms": s.ms, "cached": getattr(s, "cached", False), "result": s.result}
+            for s in turn.steps
+        ],
+        # this turn's conversation: the model's own words between calls, and what each call answered it
+        "messages": to_jsonable(turn.messages[len(history):]),
+    }
+
+
 def report_case(case: dict, full_case: dict, checks: dict, seconds: float | None = None) -> dict:
     usage = full_case.get("usage") or empty_usage("unknown")
     return {
@@ -162,6 +185,7 @@ def report_case(case: dict, full_case: dict, checks: dict, seconds: float | None
                 "final_answer": t.get("final_answer"),
                 "sent_back": [{k: v for k, v in b.items() if k != "draft"} for b in t.get("sent_back") or []],
                 "id_fixes": t.get("id_fixes") or [],
+                "tools_withheld": t.get("tools_withheld") or [],
                 "steps": [{k: s.get(k) for k in ("tool", "args", "result", "ms", "error", "cached")} for s in t["steps"]],
             }
             for t in full_case["turns"]
@@ -258,7 +282,6 @@ def main() -> int:
         "concise": lambda text: ask_judge(text, JUDGE_PROMPT.format(reply=text), JUDGE_SCHEMA),
         "scope": lambda text: ask_judge(SCOPE_KEY + text, SCOPE_JUDGE_PROMPT.format(exchange=text), SCOPE_JUDGE_SCHEMA),
     }
-    from app.agent.history import to_jsonable
     from app.agent.orchestrator import Agent
     from evals.inject import with_injection
 
@@ -285,30 +308,21 @@ def main() -> int:
         agent = (Agent(base_agent.clients, with_injection(base_agent.tools, case["inject"]), base_agent.tool_schemas,
                        guards=base_agent.guards)
                  if case.get("inject") else base_agent)
+        prompt = None
         try:
             for prompt in case["turns"]:
                 turn = agent.run(history, prompt)
-                # this turn's conversation: the model's own words between calls, and what each call answered it
-                messages = to_jsonable(turn.messages[len(history):])
+                full_case["turns"].append(turn_record(prompt, turn, history))
                 history = turn.messages
                 add_usage(case_usage, turn.usage.to_dict())
-                full_case["turns"].append({
-                    "prompt": prompt,
-                    "reply": turn.reply,
-                    "final_answer": getattr(turn, "final_answer", None),
-                    # answers sent back before the reply (with each draft), to tell what followed a send-back
-                    "sent_back": getattr(turn, "sent_back", []),
-                    "id_fixes": getattr(turn, "id_fixes", []),
-                    "steps": [
-                        {"tool": s.tool, "args": s.args, "full_result": s.full_result, "error": s.error,
-                         "ms": s.ms, "cached": getattr(s, "cached", False), "result": s.result}
-                        for s in turn.steps
-                    ],
-                    "messages": messages,
-                })
         except Exception as e:  # noqa: BLE001 - recorded as a case failure
             full_case["error"] = f"{type(e).__name__}: {e}"
             print(f"  error: {full_case['error']}")
+            # the turn that failed, as far as it got: not graded, but its conversation and tokens are kept
+            partial = getattr(e, "partial_turn", None)
+            if partial is not None:
+                full_case["failed_turn"] = turn_record(prompt, partial, history)
+                add_usage(case_usage, partial.usage.to_dict())
         add_usage(agent_usage, case_usage)
 
         checks = grade(case, full_case, judges)
@@ -319,9 +333,10 @@ def main() -> int:
         failed = [n for n, r in checks.items() if not r["passed"]]
         sent_back = [b["reason"] for t in full_case["turns"] for b in t.get("sent_back") or []]
         fixed = [f"{f['from']} -> {f['to']}" for t in full_case["turns"] for f in t.get("id_fixes") or []]
+        withheld = [r for t in full_case["turns"] for r in t.get("tools_withheld") or []]
         print(f"  {len(full_case['turns'])} turn(s), {sum(len(t['steps']) for t in full_case['turns'])} tool calls, "
               f"${cost_of(case_usage):.3f}, sent back: {', '.join(sent_back) or 'none'}, "
-              f"ids fixed: {', '.join(fixed) or 'none'}, "
+              f"ids fixed: {', '.join(fixed) or 'none'}, no tools: {', '.join(withheld) or 'none'}, "
               f"failed: {', '.join(failed) or 'none'}")
 
     summary = print_summary(report_cases, check_names)

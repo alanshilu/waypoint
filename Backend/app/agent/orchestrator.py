@@ -35,8 +35,12 @@ from app.services import deadline
 log = logging.getLogger(__name__)
 
 MAX_TOKENS = 16000
-# A runaway loop is a bug; stop instead of spending.
+# A runaway loop is a bug; stop instead of spending. The last call has no tools, so the turn still ends in an answer.
 MAX_MODEL_CALLS_PER_TURN = 20
+# Model calls in a row that ask only for calls already made or refused; then the next call has no tools. Live,
+# 2026-12-04, nyc-dc-compare used all 20 calls without another call reaching the server, after the Boston case
+# had repeated one forecast three times past the repeat note.
+MAX_IDLE_CALLS = 2
 # Server-side refusal fallback: a declined request is re-run on Anthropic's
 # recommended fallback model inside the same call.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -96,6 +100,8 @@ class AgentTurn:
     sent_back: list[dict] = field(default_factory=list)
     # ids in the answer put right before the user saw it: {"from": ..., "to": ...} (answer_ids.py)
     id_fixes: list[dict] = field(default_factory=list)
+    # each model call made without tools to end a loop: "idle" (MAX_IDLE_CALLS) or "limit" (the last call)
+    tools_withheld: list[str] = field(default_factory=list)
 
 
 class ModelClients(Protocol):
@@ -214,6 +220,14 @@ def repeat_note(name: str) -> str:
             "and calling again returns the same. If you have what you need, give your answer.]")
 
 
+def answer_now_note(reason: str) -> str:
+    """Told to the model with the results before a call that has no tools (reason: "idle" or "limit")."""
+    why = ("your last calls asked only for results you already have or for calls that were refused" if reason == "idle"
+           else "this turn has reached its limit of model calls")
+    return (f"{APP_CHECK} {why}, so no tools are available for this reply. Give your answer now from the results "
+            "above, and say in a warning if something you needed is missing.]")
+
+
 def _call_tokens(usage) -> dict:
     return {
         "input": usage.input_tokens or 0,
@@ -254,9 +268,19 @@ class Agent:
 
         The turn's deadline (AGENT_TIMEOUT_S from now) goes with every tool call, so a slow service and its
         retries stop before the turn does.
+
+        If the turn fails, the exception carries the turn so far as .partial_turn (messages, steps, usage), so a
+        trace of what failed is kept (evals/run.py saves it).
         """
-        with deadline.until(time.time() + settings.agent_timeout_s), self.clients.open(api_key) as client:
-            return self._run_turn(client, conversation_history, user_message, on_event or (lambda event: None))
+        partial: dict = {}
+        try:
+            with deadline.until(time.time() + settings.agent_timeout_s), self.clients.open(api_key) as client:
+                return self._run_turn(client, conversation_history, user_message, on_event or (lambda event: None),
+                                      partial)
+        except Exception as e:
+            if partial:
+                e.partial_turn = AgentTurn(reply="", **partial)
+            raise
 
     def _run_tool(self, name: str, args: dict) -> tuple[Any, str | None]:
         """(result, error). A tool that answers {"error": reason} failed too, as much as one that raised."""
@@ -269,7 +293,9 @@ class Agent:
             return None, f"{type(e).__name__}: {e}"
         return result, failure_reason(result)
 
-    def _run_turn(self, client, conversation_history: list, user_message: str, emit: Callable[[dict], None]) -> AgentTurn:
+    def _run_turn(self, client, conversation_history: list, user_message: str, emit: Callable[[dict], None],
+                  partial: dict | None = None) -> AgentTurn:
+        """partial: filled with the turn's state as it grows, for run() to attach to an exception."""
         messages = conversation_history + [{"role": "user", "content": user_message}]
         steps: list[Step] = []
         usage = Usage(model=self.model)
@@ -281,8 +307,17 @@ class Agent:
         compared = not asks_when_to_leave(user_message)
         sent_back: list[dict] = []
         id_fixes: list[dict] = []
+        withheld: list[str] = []
+        idle = 0  # model calls in a row whose every tool call was a repeat or refused
+        answer_now = False  # the next call has no tools
+        if partial is not None:
+            partial.update(messages=messages, steps=steps, usage=usage, sent_back=sent_back, id_fixes=id_fixes,
+                           tools_withheld=withheld)
 
         for model_call in range(MAX_MODEL_CALLS_PER_TURN):
+            # the last call has no tools either, so the turn ends in an answer, not an error
+            no_tools = answer_now or model_call + 1 == MAX_MODEL_CALLS_PER_TURN
+            answer_now = False
             response = client.beta.messages.create(
                 model=self.model,
                 max_tokens=MAX_TOKENS,
@@ -299,6 +334,8 @@ class Agent:
                 cache_control={"type": "ephemeral"},
                 betas=[FALLBACK_BETA],
                 fallbacks="default",
+                # only when needed: a different tool_choice starts the message cache again
+                **({"tool_choice": {"type": "none"}} if no_tools else {}),
             )
             usage.add(response.usage)
             call_tokens = _call_tokens(response.usage)
@@ -307,9 +344,11 @@ class Agent:
             if response.stop_reason == "refusal":
                 category = getattr(response.stop_details, "category", None) if response.stop_details else None
                 answer = refusal_answer(category)
-                return AgentTurn(render_reply(answer), messages, steps, usage, answer, sent_back)
+                return AgentTurn(render_reply(answer), messages, steps, usage, answer, sent_back,
+                                 tools_withheld=withheld)
 
             if response.stop_reason != "tool_use":
+                idle = 0  # an answer, even one sent back, ends a run of idle calls
                 text = "".join(block.text for block in response.content if block.type == "text")
                 answer = parse_final_answer(text, response.stop_reason)
                 days = start_days(steps)
@@ -336,9 +375,10 @@ class Agent:
                     continue
                 if any(found):
                     log.warning("Answer still has something no tool backs: %s", found)
-                return AgentTurn(render_reply(answer), messages, steps, usage, answer, sent_back, id_fixes)
+                return AgentTurn(render_reply(answer), messages, steps, usage, answer, sent_back, id_fixes, withheld)
 
             tool_results = []
+            did_work = False  # a call that ran (or failed) for real, not a repeat or a refusal
             for block in response.content:
                 if block.type != "tool_use":
                     continue
@@ -351,6 +391,7 @@ class Agent:
                 if not hit:
                     refused = self.guards[block.name](messages, args) if block.name in self.guards else None
                     result, error = (None, refused) if refused else self._run_tool(block.name, args)
+                    did_work = did_work or not refused
                     content = (json.dumps(model_view(result), default=str) if error is None
                                else f"Error calling {block.name}: {error}")
                     if error is None:
@@ -374,6 +415,14 @@ class Agent:
                     entry["is_error"] = True
                 tool_results.append(entry)
 
+            idle = 0 if did_work else idle + 1
+            reason = ("idle" if idle >= MAX_IDLE_CALLS
+                      else "limit" if model_call + 2 == MAX_MODEL_CALLS_PER_TURN else None)
+            if reason:
+                log.info("Next model call has no tools (%s)", reason)
+                answer_now, idle = True, 0
+                withheld.append(reason)
+                tool_results.append({"type": "text", "text": answer_now_note(reason)})
             messages.append({"role": "user", "content": tool_results})
 
         raise RuntimeError(f"Agent made {MAX_MODEL_CALLS_PER_TURN} model calls without finishing the turn")

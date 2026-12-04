@@ -12,10 +12,11 @@ from anthropic.types.beta import BetaMessage, BetaTextBlock, BetaToolUseBlock, B
 from app.agent.call_args import without_defaults
 from app.agent.forecasts import planned_stops, refuse_weather_before_plan
 from app.agent.history import APP_CHECK
-from app.agent.orchestrator import Agent, get_agent
+from app.agent.orchestrator import MAX_MODEL_CALLS_PER_TURN, Agent, answer_now_note, get_agent
 from app.agent.tools.generate_route import generate_routes
 from app.agent.tools.get_weather import TOOL_SCHEMA as WEATHER_SCHEMA
 from evals.checks import Session, TurnRecord, no_duplicate_work
+from evals.run import turn_record
 
 
 def usage():
@@ -127,3 +128,86 @@ def test_check_f_counts_force_false_as_a_repeat():
     forced = Session("t", [TurnRecord("p", "x", None, [step({"trip_id": 6}), step({"trip_id": 6, "force": True})])])
     assert not no_duplicate_work(repeat).passed
     assert no_duplicate_work(forced).passed
+
+
+# --- a loop of calls that do nothing new ends in an answer -------------------------------------------------
+
+def run_seeing_requests(tools, responses):
+    """run, but responses may be a function of the request, and every request's arguments are kept."""
+    requests = []
+
+    def create(**kwargs):
+        requests.append(kwargs)
+        return responses(kwargs) if callable(responses) else responses.pop(0)
+
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+    agent = Agent(SimpleNamespace(open=lambda key: nullcontext(client)), tools, [],
+                  guards={"get_weather_forecast": refuse_weather_before_plan})
+    return agent.run([], "Boston to Acadia, 3 days"), requests
+
+
+def last_note(turn):
+    return [b["text"] for b in turn.messages[-2]["content"] if b.get("type") == "text"]
+
+
+def test_two_calls_in_a_row_with_only_repeats_get_an_answer_without_tools():
+    # live, 2026-12-04: nyc-dc-compare used all 20 model calls without another call reaching the server
+    plan = ("plan_stops", {"trip_id": 6, "route_id": 11})
+    turn, requests = run_seeing_requests(tools([]), [call(plan), call(WEATHER), call(WEATHER), call(WEATHER), answer()])
+    assert [r.get("tool_choice") for r in requests] == [None, None, None, None, {"type": "none"}]
+    assert turn.tools_withheld == ["idle"] and turn.final_answer["summary"] == "Done."
+    assert last_note(turn) == [answer_now_note("idle")] and last_note(turn)[0].startswith(APP_CHECK)
+
+
+def test_refused_calls_count_as_doing_nothing_new():
+    turn, requests = run_seeing_requests(tools([]), [call(WEATHER), call(WEATHER), answer()])
+    assert [s.error is not None for s in turn.steps] == [True, True]
+    assert requests[2].get("tool_choice") == {"type": "none"} and turn.tools_withheld == ["idle"]
+
+
+def test_one_repeat_then_new_work_keeps_the_tools():
+    plan = ("plan_stops", {"trip_id": 6, "route_id": 11})
+    other = ("plan_stops", {"trip_id": 6, "route_id": 12})
+    turn, requests = run_seeing_requests(tools([]), [call(plan), call(plan), call(other), call(other), answer()])
+    assert all("tool_choice" not in r for r in requests) and turn.tools_withheld == []
+
+
+def test_the_last_model_call_has_no_tools_so_the_turn_still_answers():
+    # a model that asks for something new every time, until it can't
+    route_ids = iter(range(100))
+
+    def responses(request):
+        if request.get("tool_choice") == {"type": "none"}:
+            return answer("Out of calls.")
+        return call(("plan_stops", {"trip_id": 6, "route_id": next(route_ids)}))
+
+    turn, requests = run_seeing_requests({"plan_stops": lambda trip_id, route_id: {"stops": []}}, responses)
+    assert len(requests) == MAX_MODEL_CALLS_PER_TURN
+    assert [r.get("tool_choice") for r in requests].count({"type": "none"}) == 1
+    assert requests[-1]["tool_choice"] == {"type": "none"}
+    assert turn.tools_withheld == ["limit"] and turn.final_answer["summary"] == "Out of calls."
+
+
+def test_a_failed_turn_carries_what_it_did_so_far():
+    plan = ("plan_stops", {"trip_id": 6, "route_id": 11})
+    responses = [call(plan), call(WEATHER)]
+
+    def create(**kwargs):
+        if not responses:
+            raise ConnectionError("network down")
+        return responses.pop(0)
+
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+    agent = Agent(SimpleNamespace(open=lambda key: nullcontext(client)), tools([]), [])
+    try:
+        agent.run([], "Boston to Acadia")
+    except ConnectionError as e:
+        partial = e.partial_turn
+    else:
+        raise AssertionError("the turn should have failed")
+    assert [s.tool for s in partial.steps] == ["plan_stops", "get_weather_forecast"]
+    assert partial.usage.requests == 2 and partial.reply == "" and partial.final_answer is None
+    assert partial.messages[0] == {"role": "user", "content": "Boston to Acadia"}
+    record = turn_record("Boston to Acadia", partial, [])
+    assert [s["tool"] for s in record["steps"]] == ["plan_stops", "get_weather_forecast"]
+    assert record["messages"][0]["content"] == "Boston to Acadia" and record["tools_withheld"] == []

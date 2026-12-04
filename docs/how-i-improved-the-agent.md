@@ -59,9 +59,11 @@ A sixth full run passed **15/16**. The repeat note fired four times, and the age
 
 A seventh full run, with that rule, passed **16/16**, with no repeated, refused or failed call.
 
+One clean run doesn't say how often a case fails, so I ran that version five more times without changing it: 16, 15, 16, 16 and 15. With the seventh that is 94 of 96 case-runs, which bounds the failure rate per case-run below 6.4% at 95% confidence. Had all passed, the bound would have been about 3%. Both failures were new. In one, the agent called a campground the nearest when another was a mile closer. In the other, a turn ran out of its 20 model requests with no answer, probably by repeating a call it already had the result of, as the Boston case did three times in an earlier run. The eval saved nothing of a turn that ended in an error, so I couldn't read why. Now it saves that turn's conversation and tokens. A loop also ends in an answer: after two calls in a row that only repeat or are refused, and on the last of the 20, the model gets no tools and has to answer from what it has. In seven live cases it fired once, in Boston, after two repeated forecasts, and the reply was complete.
+
 ## What is still limited
 
-- **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. Two of the October runs overlapped on one database, so they aren't independent. The December runs are, but there are ten of them, of eight versions of the agent.
+- **Few samples.** The 10/10 is one run, and most of its cases reused existing trips. Two of the October runs overlapped on one database, so they aren't independent. The December runs are, but there are fifteen of them, of eight versions of the agent, six of the last one.
 - **The quota run** measures an outage. The agent reported the failures, but its two injection cases tested nothing.
 - **The checks have gaps.** Place names are found by heuristic, and any number in any tool result can ground an equal number in a reply.
 - **Some mistakes have no check:** a claim about daylight, or a weekday with no date beside it.

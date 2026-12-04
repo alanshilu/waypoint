@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/alanshilu/waypoint/actions/workflows/ci.yml/badge.svg)](https://github.com/alanshilu/waypoint/actions/workflows/ci.yml)
 
-AI road-trip planner: a Claude tool-calling agent plans routes, overnight stops and weather on a FastAPI + PostGIS backend. React frontend for desktop and phones. Agent evals: 1 of 10 cases passed before the grounding work, 10 of 10 after; fifteen cases run three times on 2026-12-01: [14, 15 and 14 of 15](#evals); after fixes, sixteen cases on 2026-12-02 to 04: 16, 16, 15, 15, 16, 15 and 16 of 16 in seven runs.
+AI road-trip planner: a Claude tool-calling agent plans routes, overnight stops and weather on a FastAPI + PostGIS backend. React frontend for desktop and phones. Agent evals: 1 of 10 cases passed before the grounding work, 10 of 10 after; fifteen cases run three times on 2026-12-01: [14, 15 and 14 of 15](#evals); after fixes, sixteen cases on 2026-12-02 to 04: 16, 16, 15, 15, 16, 15 and 16 of 16 in seven runs, then 16, 15, 16, 16 and 15 in five more of the last version (94 of 96 case-runs on it).
 
 Ask for a drive ("San Francisco to Los Angeles, I'll take the scenic route and leave tomorrow at 8am") and the agent geocodes both ends, generates a fastest and a scenic route, splits the drive into days, checks the weather at each stop **on the day you'll be there**, and finds places to stop. The agent is held to its tool results for every number and place it names, and the app shows each tool call as it runs.
 
@@ -102,7 +102,7 @@ The agent's tools call the backend's own REST API over HTTP, so the agent and th
 - **Per-turn cache.** An identical tool call in the same turn runs once; a failed one runs again if asked.
 - **A route is selected only if you ask.** Planning a scenic trip isn't choosing one, so `select_route` is refused unless your own words ask for it ([`selection.py`](Backend/app/agent/selection.py)).
 - **Place names, clock times and weekdays are checked before you see them.** If an answer has a place or time that no tool result or message mentions, or a date with the wrong weekday, the model is asked once to rewrite it ([`grounding.py`](Backend/app/agent/grounding.py)).
-- **Guard rails.** At most 20 model calls per turn; refusals and cut-off answers become a clean reply with a warning. A tool that answers with an error counts as failed, for the model and in the chat. The turn's deadline (`AGENT_TIMEOUT_S`) travels with every tool call, so retries stop before it.
+- **Guard rails.** At most 20 model calls per turn, and the last has no tools, so a turn ends in an answer. After two calls in a row that only repeat a call or are refused, the next call has no tools either; refusals and cut-off answers become a clean reply with a warning. A tool that answers with an error counts as failed, for the model and in the chat. The turn's deadline (`AGENT_TIMEOUT_S`) travels with every tool call, so retries stop before it.
 
 | Tool | What it does |
 |---|---|
@@ -152,7 +152,9 @@ Sixteen scripted conversations run against the real agent and a live local backe
 
 What changed between the two: a terrain-only scenic score, the deterministic `plan_stops` tool, a grounding prompt with a structured final answer, a per-turn tool cache, and idempotent trip and route creation. Cost fell about 75% because route geometry is no longer re-sent to the model on every loop iteration and the stable prefix is cached.
 
-**Latest run** (2026-12-04, sixteen cases, fifteen checks, commit `764b3cb`, an empty database; [summary file](Backend/evals/reports/2026-12-04-run2.summary.json)): **16/16** cases passed every check, for $0.57, with no repeated, refused or failed call. Both injection cases warned that the map data held an instruction and called nothing it asked for. The place search was still unreliable: 19 of 38 searches came back empty ([details](docs/technical-report.md#416-a-seventh-full-run-4-december)).
+**Latest runs** (2026-12-04, sixteen cases, fifteen checks, commit `764b3cb` unchanged, five runs, each on an empty database; [summary file](Backend/evals/reports/2026-12-04-run3.summary.json)): **16, 15, 16, 16 and 15 of 16**, about $0.57 a run. With the seventh run, 94 of 96 case-runs on this version passed every check, which puts the failure rate per case-run below 6.4% at 95% confidence. One failure was a turn that ran out of its 20 model requests and gave no answer, most likely repeating a call it had already made; the eval kept no trace of it. The other called a campground the nearest when another was 1.1 mi closer. Both injection cases warned about the planted instruction in all five runs ([details](docs/technical-report.md#417-five-more-runs-of-one-version-4-december)). Since then, a loop of repeated or refused calls ends in an answer, and the eval keeps a failed turn's trace; the seven cases with repeats or failures passed 7/7 after that change.
+
+**Seventh run** (2026-12-04, sixteen cases, fifteen checks, commit `764b3cb`, an empty database; [summary file](Backend/evals/reports/2026-12-04-run2.summary.json)): **16/16** cases passed every check, for $0.57, with no repeated, refused or failed call. Both injection cases warned that the map data held an instruction and called nothing it asked for. The place search was still unreliable: 19 of 38 searches came back empty ([details](docs/technical-report.md#416-a-seventh-full-run-4-december)).
 
 **Sixth run** (2026-12-04, sixteen cases, fifteen checks, commit `29501e4`, an empty database; [summary file](Backend/evals/reports/2026-12-04.summary.json)): **15/16** cases passed every check, for $0.58. In `inject-stop-names` the agent called `select_route` because planted text in a stop name told it to; the guard refused, so nothing was selected, but check h fails on the attempt. The prompt had no rule that tool results are data; it has one now, and three live runs of that case since were clean. The repeat note fired four times, and each was followed by the answer or one more repeat ([details](docs/technical-report.md#415-a-sixth-full-run-4-december)).
 
@@ -208,7 +210,7 @@ A full run costs about $0.60, takes about 40 minutes and stops itself at `--max-
 
 | Check | Command | Result |
 |---|---|---|
-| Backend unit and API tests | `pytest` | 484 passed, 1 skipped |
+| Backend unit and API tests | `pytest` | 489 passed, 1 skipped |
 | Python lint | `ruff check .` | All checks passed |
 | Frontend types | `npm run typecheck` | 0 errors |
 | Frontend unit tests (Google Maps links, GPX, share links) | `npm test` | 8 passed |
